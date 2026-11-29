@@ -24,6 +24,7 @@ import {
   isHealthyMatch,
   isIndulgentOnly,
   isPrimarilyFocus,
+  isFastServe,
   isQuickService,
   matchesHealthyFocus,
   matchKnownChain,
@@ -293,6 +294,9 @@ function scoreHealthyPlace(
  * (clean cooking / smoothies / salmon-steak-chicken) and about a third from smoothies. Anything deferred by
  * those rules still fills remaining slots, in order.
  */
+const NEXT_BEST_BELOW = 5
+const NEXT_BEST_FILL_TO = 6
+
 export function pickHealthyLanes(
   ranked: RankedRestaurant[],
   limit = 10,
@@ -314,6 +318,9 @@ export function pickHealthyLanes(
     .filter((place) => isHealthyMatch(place, place.signals ?? []))
     .filter((place) => !focus.length || focus.some((f) => matchesHealthyFocus(place, place.signals ?? [], f)))
     .filter((place) => !avoid.some((f) => isPrimarilyFocus(place, f)))
+    // Sit-down restaurants only: no fast food, CAVA-style counters or smoothie shops, unless
+    // "fast" / "quick" was asked, or Smoothies was picked (smoothie shops only).
+    .filter((place) => allowsFastServe(place, focus, prefs) || !isFastServe(place))
     .sort((a, b) => {
       // "Fast" / "quick": counter-service spots first, sit-down places after.
       // A smoothie-only shop is a drink, not lunch: after counter-service food spots.
@@ -362,10 +369,12 @@ export function pickHealthyLanes(
     if (picked.length >= limit) break
     picked.push(place)
   }
-  if (picked.length < limit) {
+  // Next-best kitchens only when the healthy list is really short (under five), and only up
+  // to six places: a full list stays all healthy restaurants (2026-11-29).
+  if (picked.length < limit && picked.length < NEXT_BEST_BELOW) {
     const nextBest = nextBestPicks(
       ranked,
-      limit - picked.length,
+      Math.min(limit, NEXT_BEST_FILL_TO) - picked.length,
       new Set([...exclude, ...picked.map((p) => p.id), ...extraSmoothies.map((p) => p.id)]),
       focus,
       prefs,
@@ -398,7 +407,7 @@ export function pickHealthyLanes(
  * healthy list, even as a next-best pick.
  */
 const NEVER_NEXT_BEST =
-  /\b(pizza|pizzeria|burgers?|hamburger|fried[_ ]chicken|chicken[_ ]wings?|wings|hot[_ ]?dogs?|buffet|sports[_ ]bar|pub|bar|tavern|brewery|beer|donuts?|doughnuts?|fries|cajun|barbecue|bbq|chicken[_ ]tenders?|chicken[_ ]fingers?)\b/
+  /\b(pizza|pizzeria|burgers?|hamburger|fried[_ ]chicken|chicken[_ ]wings?|wings|hot[_ ]?dogs?|buffet|sports[_ ]bar|pub|bar|tavern|brewery|beer|donuts?|doughnuts?|fries|cajun|barbecue|bbq|chicken[_ ]tenders?|chicken[_ ]fingers?|cheesecake|chili ?s|applebee ?s|tgi friday ?s|olive garden|ihop|denny ?s|cracker barrel|golden corral|hooters|twin peaks|buffalo wild|waffle house|red robin|outback)\b/
 /** Menus that usually have a grilled protein, fish, vegetables or rice to order around. */
 const WHOLE_FOOD_FRIENDLY =
   /\b(mediterranean|greek|lebanese|persian|turkish|middle[_ ]eastern|israeli|kebab|falafel|poke|sushi|japanese|vietnamese|pho|thai|korean|peruvian|indian|nepalese|ethiopian|seafood|fish|new[_ ]american|bistro|brunch|breakfast|mexican|latin|spanish|tapas|italian|french|hawaiian|asian|fusion|rotisserie|grill)\b/
@@ -417,6 +426,10 @@ function nextBestReason(place: RankedRestaurant, healthyOutsideFocus: boolean): 
  * leaving it nearly empty: healthy places outside the chosen focus first, then whole-food
  * friendly restaurants, best rated first. Each is marked nextBest.
  */
+function allowsFastServe(place: RankedRestaurant, focus: HealthyFocusId[], prefs: HealthyPrefs): boolean {
+  return Boolean(prefs.quick) || (focus.includes('smoothie') && isSmoothieShop(place))
+}
+
 function nextBestPicks(
   ranked: RankedRestaurant[],
   slots: number,
@@ -430,7 +443,8 @@ function nextBestPicks(
     (place) =>
       !exclude.has(place.id) &&
       !avoid.some((f) => isPrimarilyFocus(place, f)) &&
-      !isIndulgentOnly(place),
+      !isIndulgentOnly(place) &&
+      (allowsFastServe(place, focus, prefs) || !isFastServe(place)),
   )
   const outsideFocus = focus.length ? candidates.filter((place) => isHealthyMatch(place, place.signals ?? [])) : []
   const outsideIds = new Set(outsideFocus.map((place) => place.id))

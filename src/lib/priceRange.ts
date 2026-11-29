@@ -5,6 +5,30 @@ export type PriceRange = {
   level: PriceLevel | null
   label: string | null
   source: 'google' | 'yelp' | null
+  /** Estimated average entrée, e.g. "~$24" or "$65+" (2026-11-29: "how expensive is it"). */
+  entree?: string | null
+  /** Where the entrée estimate comes from: Google's per-person range, or the price level. */
+  entreeBasis?: 'range' | 'level' | null
+}
+
+/**
+ * Typical entrée at each level, from Yelp's per-person bands (one sign under 10 dollars, two 11–30,
+ * three 31–60, four over 61). An estimate; Google's per-person range wins when known.
+ */
+const TYPICAL_ENTREE: Record<PriceLevel, number> = { 1: 10, 2: 20, 3: 40, 4: 65 }
+
+/** "~$24" from Google's 20–28 per person; "~$20" from two signs; "$65+" from four signs or an open range. */
+export function entreeEstimate(
+  level: PriceLevel | null,
+  perPerson?: { start: number | null; end: number | null } | null,
+): { text: string; basis: 'range' | 'level' } | null {
+  const start = perPerson?.start ?? null
+  const end = perPerson?.end ?? null
+  if (start != null && end != null && end >= start) return { text: `~$${Math.round((start + end) / 2)}`, basis: 'range' }
+  if (start != null) return { text: `$${start}+`, basis: 'range' }
+  if (end != null) return { text: `under $${end}`, basis: 'range' }
+  if (level == null) return null
+  return { text: level === 4 ? `$${TYPICAL_ENTREE[4]}+` : `~$${TYPICAL_ENTREE[level]}`, basis: 'level' }
 }
 
 const LABELS: Record<PriceLevel, string> = {
@@ -48,12 +72,15 @@ export function priceLabel(level: PriceLevel | null): string | null {
   return LABELS[level]
 }
 
-export function mergePrice(google?: PriceLevel | null, yelp?: PriceLevel | null): PriceRange {
-  if (google != null) {
-    return { level: google, label: priceLabel(google), source: 'google' }
-  }
-  if (yelp != null) {
-    return { level: yelp, label: priceLabel(yelp), source: 'yelp' }
-  }
-  return { level: null, label: null, source: null }
+export function mergePrice(
+  google?: PriceLevel | null,
+  yelp?: PriceLevel | null,
+  perPerson?: { start: number | null; end: number | null } | null,
+): PriceRange {
+  const level = google ?? yelp ?? null
+  const entree = entreeEstimate(level, perPerson)
+  const base = { entree: entree?.text ?? null, entreeBasis: entree?.basis ?? null }
+  if (google != null) return { level: google, label: priceLabel(google), source: 'google', ...base }
+  if (yelp != null) return { level: yelp, label: priceLabel(yelp), source: 'yelp', ...base }
+  return { level: null, label: null, source: entree ? 'google' : null, ...base }
 }

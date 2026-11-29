@@ -437,7 +437,9 @@ function SearchFlow() {
             !reason.startsWith('Strong public ratings') &&
             !reason.startsWith('Mixed public ratings'),
         )
-        if (quality.reason) reasons.unshift(quality.reason)
+        // Ratings explain second: the reason that matches the search ("Seafood spot — likely has
+        // clam chowder", "Known clean-food restaurant") stays first.
+        if (quality.reason) reasons.splice(Math.min(1, reasons.length), 0, quality.reason)
         return {
           ...place,
           score: baseScore + quality.points,

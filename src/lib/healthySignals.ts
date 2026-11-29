@@ -86,22 +86,27 @@ export type KnownHealthyChain = {
    * but ranked with ordinary smoothie shops, after clean juice bars like Pure Green.
    */
   sugary?: boolean
+  /**
+   * Order-at-the-counter (fast casual): CAVA, Sweetgreen, Salata… Left out of healthy results
+   * (2026-11-29: "no cheap fast food like CAVA"). True Food Kitchen and Flower Child stay.
+   */
+  counter?: boolean
 }
 
 export const KNOWN_HEALTHY_CHAINS: KnownHealthyChain[] = [
   { name: 'True Food Kitchen', lane: 'clean_cooking', aliases: ['true food'] },
   { name: 'Flower Child', lane: 'clean_cooking', aliases: ['flower child'] },
-  { name: 'Sweetgreen', lane: 'clean_cooking', aliases: ['sweetgreen', 'sweet green'] },
-  { name: 'Cava', lane: 'clean_cooking', aliases: ['cava'] },
-  { name: 'Chopt', lane: 'clean_cooking', aliases: ['chopt'] },
-  { name: 'Tender Greens', lane: 'clean_cooking', aliases: ['tender greens'] },
-  { name: 'Just Salad', lane: 'clean_cooking', aliases: ['just salad'] },
-  { name: 'Honeygrow', lane: 'clean_cooking', aliases: ['honeygrow'] },
-  { name: 'Freshii', lane: 'clean_cooking', aliases: ['freshii'] },
-  { name: 'Dig Inn', lane: 'clean_cooking', aliases: ['dig inn'] },
-  { name: 'Lyfe Kitchen', lane: 'clean_cooking', aliases: ['lyfe kitchen'] },
-  { name: 'Snap Kitchen', lane: 'clean_cooking', aliases: ['snap kitchen'] },
-  { name: 'Salata', lane: 'clean_cooking', aliases: ['salata'] },
+  { name: 'Sweetgreen', lane: 'clean_cooking', aliases: ['sweetgreen', 'sweet green'], counter: true },
+  { name: 'Cava', lane: 'clean_cooking', aliases: ['cava'], counter: true },
+  { name: 'Chopt', lane: 'clean_cooking', aliases: ['chopt'], counter: true },
+  { name: 'Tender Greens', lane: 'clean_cooking', aliases: ['tender greens'], counter: true },
+  { name: 'Just Salad', lane: 'clean_cooking', aliases: ['just salad'], counter: true },
+  { name: 'Honeygrow', lane: 'clean_cooking', aliases: ['honeygrow'], counter: true },
+  { name: 'Freshii', lane: 'clean_cooking', aliases: ['freshii'], counter: true },
+  { name: 'Dig Inn', lane: 'clean_cooking', aliases: ['dig inn'], counter: true },
+  { name: 'Lyfe Kitchen', lane: 'clean_cooking', aliases: ['lyfe kitchen'], counter: true },
+  { name: 'Snap Kitchen', lane: 'clean_cooking', aliases: ['snap kitchen'], counter: true },
+  { name: 'Salata', lane: 'clean_cooking', aliases: ['salata'], counter: true },
   { name: 'Tropical Smoothie Cafe', lane: 'smoothie', aliases: ['tropical smoothie'], sugary: true },
   { name: 'Pure Green', lane: 'smoothie', aliases: ['pure green'] },
   { name: 'Smoothie King', lane: 'smoothie', aliases: ['smoothie king'], sugary: true },
@@ -380,6 +385,34 @@ export function isPrimarilyFocus(place: Restaurant, focus: HealthyFocusId): bool
 }
 
 /** Order-at-the-counter spots for "fast" / "quick" healthy: bowls, salads, smoothies, cafes. */
+/** Fast-casual and fast-food chains that are not on the healthy list at all. */
+const FAST_CASUAL_CHAINS =
+  /\b(chipotle|qdoba|moe ?s southwest|panera|noodles (?:and )?company|zo ?e? ?s kitchen|garbanzo|roti modern|naf naf|pokeworks|poke bar|mendocino farms|modern market|protein bar|lemonade la|mixt|bibibop|piada|potbelly|jason ?s deli|jimmy johns?|jersey mike ?s|firehouse subs|subway|which wich|mcalister ?s|newk ?s|corner bakery|chick fil a|taco bell|torchy ?s|salad and go|crisp (?:and )?green|everbowl|clean eatz|eatzi ?s|chicken salad chick)\b/
+/**
+ * Order-at-the-counter or grab-and-go: fast food, food courts, sandwich shops and delis, juice,
+ * smoothie and açaí bars. Poke counters too, but not a sushi restaurant that also serves poke.
+ */
+const FAST_SERVE =
+  /\b(fast_food|fast_food_restaurant|fast[ _]casual|food_court|sandwich_shop|sandwiches|sandwich|deli|delis|hot_?dogs?|hot_dog_stand|bagel_shop|salad_shop|meal_takeaway_only|juice|juices|juice_bar|juice_shop|juicebars|smoothies?|acai|açaí|acai_shop|acaibowls)\b/
+const POKE_COUNTER = /\bpoke\b/
+const SIT_DOWN_JAPANESE = /\b(sushi|sushi_restaurant|japanese_restaurant|japanese|izakaya|omakase|seafood_restaurant)\b/
+
+/**
+ * Not a sit-down restaurant: fast food, fast-casual chains, counter-service and juice spots.
+ * Healthy results leave these out unless "fast" / "quick" was asked (or Smoothies was picked,
+ * for smoothie shops). 2026-11-29: "remove smoothies and fast food like CAVA… no cheap fast food".
+ */
+export function isFastServe(place: Restaurant): boolean {
+  if (place.amenity === 'fast_food' || place.amenity === 'food_court') return true
+  const chain = matchKnownChain(place)
+  if (chain) return chain.counter === true || chain.lane === 'smoothie'
+  const name = normalizeName(place.name)
+  if (FAST_CASUAL_CHAINS.test(name)) return true
+  const blob = categoryBlob(place)
+  if (POKE_COUNTER.test(blob) && !SIT_DOWN_JAPANESE.test(blob)) return true
+  return FAST_SERVE.test(blob)
+}
+
 const QUICK_SERVICE = /\b(fast_food|cafe|food_court|salad|salads|juice|juice_bar|smoothies?|acai|poke|bowls?|sandwich|deli|wraps?|fast casual|fast_casual)\b/
 
 export function isQuickService(place: Restaurant): boolean {

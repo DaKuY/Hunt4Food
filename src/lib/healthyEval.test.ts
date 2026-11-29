@@ -56,16 +56,17 @@ const NOT_HEALTHY = [
   'Bella Italia', 'Wingstop',
 ]
 const SMOOTHIE_SHOPS = ['Tropical Smoothie Cafe', 'Pure Green', 'Smoothie King', 'Juice Land']
+// 2026-11-29: "remove smoothies and fast food like CAVA… no cheap fast food".
+const FAST_SERVE = ['CAVA', 'Sweetgreen', 'Chipotle Mexican Grill', 'Panera Bread', 'Poke Paradise', ...SMOOTHIE_SHOPS]
 
 describe('healthy search on a realistic neighborhood', () => {
   it('leads with the brands and whole-food spots people mean by healthy', async () => {
     const { displayed } = await hunt(POOL, 'Realistic')
     const top = names(displayed)
     expect(top[0]).toBe('True Food Kitchen')
-    // Smoothie shops rank low (2026-11-29): none in the top six, at most one in the list.
-    for (const name of SMOOTHIE_SHOPS) expect(top.slice(0, 6)).not.toContain(name)
-    expect(top.filter((name) => SMOOTHIE_SHOPS.includes(name)).length).toBeLessThanOrEqual(1)
-    expect(top).toEqual(expect.arrayContaining(['Local Chophouse', 'Poke Paradise', 'Sushi Zen', 'Green Leaf Vegan Cafe']))
+    // Sit-down restaurants only: no smoothie shops, CAVA-style counters or fast food at all.
+    for (const name of FAST_SERVE) expect(top).not.toContain(name)
+    expect(top).toEqual(expect.arrayContaining(['Local Chophouse', 'Salt Water Seafood', 'Sushi Zen', 'Green Leaf Vegan Cafe']))
     for (const name of NOT_HEALTHY) expect(top).not.toContain(name)
   })
 
@@ -76,7 +77,8 @@ describe('healthy search on a realistic neighborhood', () => {
     const strict = displayed.filter((r) => !r.nextBest)
     const nextBest = displayed.filter((r) => r.nextBest)
     // Thai counts as a healthy pick now (Japanese & Asian), not a next-best fallback.
-    expect(names(strict).sort()).toEqual(['Green Leaf Vegan Cafe', 'Olive Mediterranean Grill', 'Poke Paradise', 'Sushi Zen', 'Thai Orchid'])
+    expect(names(strict).sort()).toEqual(['Green Leaf Vegan Cafe', 'Olive Mediterranean Grill', 'Sushi Zen', 'Thai Orchid'])
+    for (const name of FAST_SERVE) expect(names(displayed)).not.toContain(name)
     // Healthy picks always come first; the next best follow, each with a "Next best" reason.
     expect(displayed.slice(0, strict.length).every((r) => !r.nextBest)).toBe(true)
     expect(nextBest.length).toBeGreaterThan(0)
@@ -104,7 +106,8 @@ describe('healthy search on a realistic neighborhood', () => {
     expect(names(smoothies)).toEqual(expect.arrayContaining(['Tropical Smoothie Cafe', 'Pure Green', 'Smoothie King', 'Juice Land']))
     expect(names(smoothies.filter((r) => !r.nextBest))).not.toContain('Local Chophouse')
     const seafoodOrPlant = (await hunt(POOL, 'Mix', ['seafood', 'plant'])).displayed
-    expect(names(seafoodOrPlant)).toEqual(expect.arrayContaining(['Poke Paradise', 'Sushi Zen', 'Green Leaf Vegan Cafe']))
+    expect(names(seafoodOrPlant)).toEqual(expect.arrayContaining(['Salt Water Seafood', 'Sushi Zen', 'Green Leaf Vegan Cafe']))
+    expect(names(seafoodOrPlant)).not.toContain('Poke Paradise')
     expect(names(seafoodOrPlant.filter((r) => !r.nextBest))).not.toContain('Tropical Smoothie Cafe')
   })
 
@@ -113,7 +116,7 @@ describe('healthy search on a realistic neighborhood', () => {
     const reasonFor = (name: string) => displayed.find((r) => r.name === name)?.reasons[0]
     expect(reasonFor('True Food Kitchen')).toMatch(/Known clean-food restaurant/)
     expect(reasonFor('Local Chophouse')).toMatch(/Steakhouse/)
-    expect(reasonFor('Poke Paradise')).toMatch(/seafood|poke/i)
+    expect(reasonFor('Salt Water Seafood')).toMatch(/seafood/i)
     for (const row of displayed) expect(row.reasons[0]).not.toMatch(/fallback/i)
   })
 
@@ -121,7 +124,7 @@ describe('healthy search on a realistic neighborhood', () => {
     const top = names((await hunt(POOL, 'NoSmoothies', [], { avoid: ['smoothie'] })).displayed)
     console.log('no smoothies:', top.join(', '))
     for (const name of ['Tropical Smoothie Cafe', 'Pure Green', 'Smoothie King', 'Juice Land']) expect(top).not.toContain(name)
-    expect(top).toEqual(expect.arrayContaining(['True Food Kitchen', 'Local Chophouse', 'Poke Paradise']))
+    expect(top).toEqual(expect.arrayContaining(['True Food Kitchen', 'Local Chophouse', 'Sushi Zen']))
     for (const name of NOT_HEALTHY) expect(top).not.toContain(name)
   })
 
@@ -146,11 +149,9 @@ describe('healthy search on a realistic neighborhood', () => {
     expect(names(displayed)).toEqual(expect.arrayContaining(['Thai Orchid', 'Sushi Zen', 'Local Chophouse']))
   })
 
-  it('fills with smoothie shops only when there is not enough food nearby', async () => {
-    const tiny = POOL.filter((r) => ['Sushi Zen', 'Pure Green', 'Juice Land', 'Starbucks'].includes(r.name)).map((r) => ({ ...r, id: `${r.id}-tiny` }))
+  it('never fills a short list with smoothie shops or fast food (2026-11-29)', async () => {
+    const tiny = POOL.filter((r) => ['Sushi Zen', 'Pure Green', 'Juice Land', 'Starbucks', 'CAVA'].includes(r.name)).map((r) => ({ ...r, id: `${r.id}-tiny` }))
     const shown = names((await hunt(tiny, 'Tiny')).displayed)
-    expect(shown[0]).toBe('Sushi Zen')
-    expect(shown).toEqual(expect.arrayContaining(['Pure Green', 'Juice Land']))
-    expect(shown).not.toContain('Starbucks')
+    expect(shown).toEqual(['Sushi Zen'])
   })
 })
