@@ -1,3 +1,5 @@
+import { pausedMessage, takeGoogleBudget } from '../server/googleBudget.js'
+
 type ProviderSource = 'google' | 'yelp'
 
 type ProviderCandidate = {
@@ -23,7 +25,8 @@ type ProviderCandidate = {
 
 type ProviderResult = {
   places: ProviderCandidate[]
-  sources: { google: boolean; yelp: boolean }
+  /** google is true only when Google was actually asked (keys set and within the free cap). */
+  sources: { google: boolean; yelp: boolean; googlePaused?: string }
   warnings: string[]
 }
 
@@ -272,9 +275,14 @@ export default {
     const yelpKey = process.env.YELP_API_KEY || ''
     const warnings: string[] = []
     const tasks: Array<Promise<ProviderCandidate[]>> = []
+    // Count the Google requests first (one per phrase) against the free monthly cap; past it,
+    // or with no counter connected, Google is skipped and Yelp / OpenStreetMap carry the search.
+    const budget = googleKey ? await takeGoogleBudget('textSearchAtmosphere', terms.length) : null
+    const useGoogle = Boolean(budget?.allowed)
+    if (budget && !budget.allowed) warnings.push(pausedMessage(budget.reason))
 
     for (const term of terms) {
-      if (googleKey) {
+      if (useGoogle) {
         tasks.push(
           googleSearch(googleKey, term, city, lat, lon, radius).catch((error) => {
             warnings.push(error instanceof Error ? error.message : 'Google discovery failed')
@@ -295,7 +303,11 @@ export default {
     const batches = tasks.length ? await Promise.all(tasks) : []
     const result: ProviderResult = {
       places: dedupe(batches.flat()),
-      sources: { google: Boolean(googleKey), yelp: Boolean(yelpKey) },
+      sources: {
+        google: useGoogle,
+        yelp: Boolean(yelpKey),
+        ...(budget && !budget.allowed ? { googlePaused: pausedMessage(budget.reason) } : {}),
+      },
       warnings: Array.from(new Set(warnings)),
     }
 

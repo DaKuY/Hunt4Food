@@ -25,7 +25,7 @@ export type ProviderCandidate = {
   matchedTerm: string
 }
 
-export type ProviderSources = { google: boolean; yelp: boolean }
+export type ProviderSources = { google: boolean; yelp: boolean; googlePaused?: string }
 
 let lastSources: ProviderSources | null = null
 
@@ -36,7 +36,7 @@ export function lastProviderSources(): ProviderSources | null {
 
 type ProviderDiscoveryResponse = {
   places?: ProviderCandidate[]
-  sources?: { google?: boolean; yelp?: boolean }
+  sources?: { google?: boolean; yelp?: boolean; googlePaused?: string }
   warnings?: string[]
   error?: string
 }
@@ -258,7 +258,11 @@ async function fetchProviderCandidates(
 
   const data = (await response.json()) as ProviderDiscoveryResponse
   const places = data.places ?? []
-  const sources = { google: Boolean(data.sources?.google), yelp: Boolean(data.sources?.yelp) }
+  const sources: ProviderSources = {
+    google: Boolean(data.sources?.google),
+    yelp: Boolean(data.sources?.yelp),
+    ...(data.sources?.googlePaused ? { googlePaused: String(data.sources.googlePaused) } : {}),
+  }
   lastSources = sources
   if (places.length) writeCache(cacheKey, { places, sources }, phoneCacheTtl())
   return places

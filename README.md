@@ -51,6 +51,12 @@ Access is through the andrewcamero.com lodge: you must be logged in (`ac_session
 - **Google**: Places Text Search via build-time secret or Settings override; hard daily/monthly caps; **cached until midnight UTC** (no repeat API calls same day)
 - **Yelp & TripAdvisor**: from Hunt4Food's own server function `api/proxy.ts` (uses `YELP_API_KEY` and `GOOGLE_PLACES_API_KEY` from Vercel). It replaced the Google Apps Script proxy on 2026-11-29, so it deploys with every merge; nothing to redeploy by hand.
 
+### Never billed by Google (hard caps)
+
+Every Google call goes through `server/googleBudget.ts`, which counts it in a shared monthly counter (Upstash Redis, free) before the call is made. Caps sit 10% under Google's free monthly allowance: **900** restaurant searches (Text Search Enterprise + Atmosphere, free 1,000), **900** rating lookups (Text Search Enterprise, free 1,000) and **9,000** interactive map loads (Dynamic Maps, free 10,000). At a cap, Hunt4Food stops calling Google until the 1st (Pacific time) and uses Yelp, OpenStreetMap and the keyless Google embed; the results line says so. **Fail closed:** if the counter isn't connected or doesn't answer, Google isn't called at all. Settings shows this month's usage.
+
+Setup (once): Vercel → Hunt4Food → **Storage** → Create → **Upstash for Redis** (free) → connect to the project (adds `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`, or `KV_REST_API_URL` / `KV_REST_API_TOKEN`) → redeploy. Belt and braces: set a Google Cloud budget alert and a daily quota on the Places API too.
+
 ### Caching (what costs API calls)
 
 - `/api/discover` and `/api/proxy` answers are **shared through Vercel's CDN for 24 hours** (`s-maxage=86400`). Coordinates are rounded to ~2 km, so every member searching the same area and phrases gets the cached answer without a new Google or Yelp call. Partial answers (a provider failed) are shared for 5 minutes only.

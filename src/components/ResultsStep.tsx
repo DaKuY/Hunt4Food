@@ -625,13 +625,13 @@ function SourcesLine({ sources, healthyMode }: { sources: ProviderSources | null
       {off.length === 2 ? (
         <>
           {' '}
-          · Google and Yelp not connected (GOOGLE_PLACES_API_KEY in Vercel), so many healthy spots like Pure Green
-          can&apos;t show
+          · Google and Yelp not connected, so many healthy spots can&apos;t show
         </>
       ) : off.length ? (
         <> · {off[0]} not connected</>
       ) : null}
       {healthyMode && reviewsDown ? <> · review mentions unavailable (the ratings proxy isn&apos;t answering)</> : null}
+      {sources?.googlePaused ? <> · {sources.googlePaused}</> : null}
     </p>
   )
 }
