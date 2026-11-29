@@ -2,7 +2,15 @@ import { jsonpGet, ratingsProxyUrl } from './ratingsProxy'
 import { cacheTtlUntilEndOfUtcDay, readCache, utcDayKey, writeCache } from './storage'
 import { seedSourceRating } from './ratings'
 import { googlePriceLevel, yelpPriceLevel } from './priceRange'
-import { discoverHealthyCandidates, mergeProviderCandidates, type ProviderCandidate } from './providerDiscovery'
+import {
+  discoverHealthyCandidates,
+  discoverWider,
+  EXPAND_RADII_METERS,
+  FOCUS_DISCOVERY_TERMS,
+  HEALTHY_EXPAND_GROUPS,
+  mergeProviderCandidates,
+  type ProviderCandidate,
+} from './providerDiscovery'
 import { rankRestaurants } from './rank'
 import {
   assignHealthyLane,
@@ -461,6 +469,7 @@ export type HealthyPrefs = { avoid?: HealthyFocusId[]; quick?: boolean }
 
 async function fetchHealthyDiscover(
   city: CitySelection,
+  radiusMeters?: number,
 ): Promise<HealthyDiscoverResponse> {
   const proxy = ratingsProxyUrl()
   if (!proxy) return { places: [], snippets: [], error: 'Ratings proxy not configured' }
@@ -471,6 +480,7 @@ async function fetchHealthyDiscover(
       city: city.label,
       lat: String(city.center.lat),
       lon: String(city.center.lon),
+      ...(radiusMeters ? { radius: String(radiusMeters) } : {}),
     },
     DISCOVER_TIMEOUT_MS,
   )
@@ -775,4 +785,47 @@ export async function runHealthyHunt(opts: {
     places: displayed,
   })
   return result
+}
+
+/**
+ * "Find more" when the healthy list has run thin: search again a little wider (about 15, then
+ * 20, then 25 miles) with fresh phrases on Google and Yelp, plus the review proxy's Yelp,
+ * OpenTable and TripAdvisor discovery at that radius. Places already ranked keep their
+ * review evidence; only new ones are scored. Returns the grown pool.
+ */
+export async function expandHealthyHunt(opts: {
+  city: CitySelection
+  pool: RankedRestaurant[]
+  round: number
+  selectedCuisines: CuisineId[]
+  dietary: DietaryId[]
+  keyword?: string
+  taste: TasteProfile
+  focus?: HealthyFocusId[]
+  signal?: AbortSignal
+}): Promise<{ pool: RankedRestaurant[]; added: number; radiusMeters: number }> {
+  const index = Math.max(0, Math.min(opts.round - 1, EXPAND_RADII_METERS.length - 1))
+  const radiusMeters = EXPAND_RADII_METERS[index]!
+  const focusTerms = (opts.focus ?? []).flatMap((focus) => FOCUS_DISCOVERY_TERMS[focus])
+  const groups = [
+    ...(focusTerms.length ? [focusTerms.slice(0, 3)] : []),
+    HEALTHY_EXPAND_GROUPS[index % HEALTHY_EXPAND_GROUPS.length]!,
+  ]
+  const [providers, discovered] = await Promise.all([
+    discoverWider(opts.city, groups, radiusMeters, opts.signal),
+    fetchHealthyDiscover(opts.city, radiusMeters).catch(() => ({ places: [], snippets: [] }) as HealthyDiscoverResponse),
+  ])
+  const known = new Set(opts.pool.map((place) => place.id))
+  let grown = mergeHealthyProviders(opts.pool, providers, opts.city.label)
+  grown = mergeDiscoverIntoPool(grown, discovered.places ?? [], opts.city.label)
+  const fresh = grown.filter((place) => !known.has(place.id))
+  if (!fresh.length) return { pool: opts.pool, added: 0, radiusMeters }
+  const dietary: DietaryId[] = Array.from(new Set([...opts.dietary, 'grass_fed', 'no_seed_oils']))
+  const ranked = rankHealthyPool(
+    fresh,
+    { center: opts.city.center, selectedCuisines: opts.selectedCuisines, dietary, keyword: opts.keyword, taste: opts.taste },
+    discovered.places ?? [],
+    discovered.snippets ?? [],
+  )
+  return { pool: [...opts.pool, ...ranked], added: ranked.length, radiusMeters }
 }

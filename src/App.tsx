@@ -27,7 +27,9 @@ import {
 import { lunchVerdict } from './lib/lunch'
 import { applyRequirements } from './lib/seedOilStatus'
 import { ensureCacheGeneration, pruneExpiredCache } from './lib/storage'
-import { attachSeedOilSignals, mineReviewEvidence, pickHealthyLanes, runHealthyHunt, type HealthyPrefs } from './lib/healthySearch'
+import { attachSeedOilSignals, mineReviewEvidence, pickHealthyLanes, runHealthyHunt, type HealthyPrefs,
+  expandHealthyHunt,
+} from './lib/healthySearch'
 import { isHealthyFocusId } from './lib/healthySignals'
 import type { PriceLevel } from './lib/priceRange'
 import { fetchRestaurants } from './lib/overpass'
@@ -37,6 +39,9 @@ import {
   lunchSpecialTerms,
   mergeProviderCandidates,
   type ProviderSources,
+  discoverWider,
+  EXPAND_RADII_METERS,
+  buildDiscoveryTerms,
 } from './lib/providerDiscovery'
 import { rankRestaurants } from './lib/rank'
 import { ratingQualityAdjustment } from './lib/ratings'
@@ -315,6 +320,8 @@ function SearchFlow() {
   const searchAbortRef = useRef<AbortController | null>(null)
   const poolRef = useRef<Restaurant[]>([])
   const healthyPoolRef = useRef<RankedRestaurant[]>([])
+  /** How many times "Find more" has widened this search (0 = the first search's radius). */
+  const expandRoundRef = useRef(0)
   const autoRanRef = useRef(false)
   const tasteRef = useRef(taste)
   tasteRef.current = taste
@@ -484,6 +491,7 @@ function SearchFlow() {
       setSeenIds(new Set())
       setHealthyStatus(null)
       healthyPoolRef.current = []
+      expandRoundRef.current = 0
 
       if (food.includes('healthy')) {
         setLoading(true)
@@ -634,21 +642,67 @@ function SearchFlow() {
       }
 
       const slots = Math.max(0, 10 - favorites.length)
-      const fresh =
+      const healthy = cuisines.includes('healthy') && healthyPoolRef.current.length > 0
+      const rankRegular = (from: Restaurant[]) =>
+        rankRestaurants(from, {
+          onlyMatchingCuisines: true,
+          center: city.center,
+          selectedCuisines: cuisines,
+          dietary,
+          keyword,
+          taste,
+          limit: slots + 15,
+          excludeIds: nextSeen,
+        }).slice(0, slots)
+      let fresh =
         slots > 0
-          ? cuisines.includes('healthy') && healthyPoolRef.current.length
+          ? healthy
             ? pickHealthyLanes(healthyPoolRef.current, slots, nextSeen, healthyFocus, healthyPrefsRef.current)
-            : rankRestaurants(pool, {
-                onlyMatchingCuisines: true,
-                center: city.center,
-                selectedCuisines: cuisines,
-                dietary,
-                keyword,
-                taste,
-                limit: slots + 15,
-                excludeIds: nextSeen,
-              }).slice(0, slots)
+            : rankRegular(pool)
           : []
+
+      // Out of good options nearby (short list, or only next-best fillers / smoothie shops left):
+      // widen the search a little and ask Google, Yelp and the review sources again.
+      const thin =
+        slots > 0 &&
+        (fresh.length < slots || (healthy && fresh.some((p) => p.nextBest || p.lane === 'smoothie')))
+      if (thin && expandRoundRef.current < EXPAND_RADII_METERS.length) {
+        expandRoundRef.current += 1
+        const round = expandRoundRef.current
+        const miles = Math.round(EXPAND_RADII_METERS[round - 1]! / 1609)
+        if (healthy) {
+          setHealthyStatus(`Widening the search to about ${miles} miles: Google, Yelp, OpenTable and TripAdvisor…`)
+          const grown = await expandHealthyHunt({
+            city,
+            pool: healthyPoolRef.current,
+            round,
+            selectedCuisines: cuisines,
+            dietary,
+            keyword,
+            taste,
+            focus: healthyFocus,
+            signal: ctrl.signal,
+          })
+          if (ctrl.signal.aborted) return
+          healthyPoolRef.current = grown.pool
+          fresh = pickHealthyLanes(grown.pool, slots, nextSeen, healthyFocus, healthyPrefsRef.current)
+          setHealthyStatus(
+            grown.added
+              ? `Searched about ${miles} miles out and found ${grown.added} more places.`
+              : `Searched about ${miles} miles out; nothing new beyond these.`,
+          )
+        } else {
+          const terms = buildDiscoveryTerms(cuisines, keyword)
+          const wider = await discoverWider(city, [terms.length ? terms : ['healthy restaurant']], EXPAND_RADII_METERS[round - 1]!, ctrl.signal)
+          if (ctrl.signal.aborted) return
+          if (wider.length) {
+            pool = mergeProviderCandidates(pool, wider, city.label)
+            poolRef.current = pool
+            setRawPlaces(pool)
+            fresh = rankRegular(pool)
+          }
+        }
+      }
 
       fresh.forEach((p) => nextSeen.add(p.id))
       setDisplayPlaces([...favorites, ...fresh])
@@ -1053,6 +1107,7 @@ function SearchFlow() {
     setHealthyStatus(null)
     poolRef.current = []
     healthyPoolRef.current = []
+    expandRoundRef.current = 0
     // The saved-link auto-search is for page load only. Re-arming it here re-ran the old
     // search (its params are still in the URL for one render) and left a blank results page.
     autoRanRef.current = true

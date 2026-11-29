@@ -221,6 +221,7 @@ async function fetchProviderCandidates(
   city: CitySelection,
   terms: string[],
   signal?: AbortSignal,
+  radiusMeters?: number,
 ): Promise<ProviderCandidate[]> {
   if (!terms.length) return []
 
@@ -232,6 +233,7 @@ async function fetchProviderCandidates(
     city.center.lat.toFixed(2),
     city.center.lon.toFixed(2),
     terms.map((term) => term.toLowerCase()).sort().join('|'),
+    radiusMeters ? `r${radiusMeters}` : '',
   ].join(':')
   const cached = readCache<{ places: ProviderCandidate[]; sources: ProviderSources }>(cacheKey)
   if (cached?.places?.length) {
@@ -245,6 +247,7 @@ async function fetchProviderCandidates(
     city: city.label,
     terms: terms.join('|'),
   })
+  if (radiusMeters) params.set('radius', String(radiusMeters))
   const response = await fetch(`/api/discover?${params}`, {
     headers: { accept: 'application/json' },
     signal,
@@ -257,6 +260,31 @@ async function fetchProviderCandidates(
   lastSources = sources
   if (places.length) writeCache(cacheKey, { places, sources }, cacheTtlUntilEndOfUtcDay())
   return places
+}
+
+/** "Find more": each round searches a little wider (≈15, 20, 25 miles). */
+export const EXPAND_RADII_METERS = [24_000, 32_000, 40_000]
+
+/** Fresh healthy searches for each widening round, after the defaults were used up. */
+export const HEALTHY_EXPAND_GROUPS: string[][] = [
+  ['Flower Child', 'steakhouse', 'poke bowl'],
+  ['farm to table', 'japanese restaurant', 'mediterranean grill'],
+  ['vietnamese restaurant', 'seafood restaurant', 'grass fed burger'],
+]
+
+/** Google + Yelp again, wider, with the given phrases (a Find-more round). */
+export async function discoverWider(
+  city: CitySelection,
+  groups: string[][],
+  radiusMeters: number,
+  signal?: AbortSignal,
+): Promise<ProviderCandidate[]> {
+  const batches = await Promise.all(
+    groups.filter((terms) => terms.length).map((terms) =>
+      fetchProviderCandidates(city, terms.slice(0, 3), signal, radiusMeters).catch(() => [] as ProviderCandidate[]),
+    ),
+  )
+  return batches.flat()
 }
 
 export function mergeProviderCandidates(
