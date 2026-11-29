@@ -191,6 +191,9 @@ export function CuisineStep({
             onChange={(e) => onKeywordChange(e.target.value)}
             placeholder='e.g. "wild caught fish", "grass fed steak", "organic salad"'
             autoComplete="off"
+            autoCorrect="on"
+            spellCheck
+            autoCapitalize="none"
             enterKeyHint="search"
           />
           <button type="submit" className="btn primary" disabled={!canProceed}>

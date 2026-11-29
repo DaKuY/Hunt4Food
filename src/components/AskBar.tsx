@@ -3,9 +3,11 @@ import type { AreaKind } from '../lib/searchArea'
 
 type Props = {
   onAsk: (text: string) => void
+  /** "Search instead for what I typed": the same search with no spelling fixes. */
+  onAskExact?: (text: string) => void
   busy: boolean
   /** What was understood ("Healthy · salmon & seafood · near Coppell") or a problem to fix. */
-  message: { kind: 'understood' | 'problem'; text: string } | null
+  message: { kind: 'understood' | 'problem'; text: string; spelling?: { typed: string; fixed: string } | null } | null
   /** hero: the home screen. compact: above the picker and results. */
   variant?: 'hero' | 'compact'
   /** Where an unplaced search runs ("Coppell"); null means the phone's location. */
@@ -24,7 +26,7 @@ type Props = {
 const QUICK_PICKS = [
   { label: 'Healthy & clean near me', query: 'healthy near me' },
     { label: 'True Food Kitchen', query: 'True Food Kitchen' },
-    { label: 'Smoothies & açaí', query: 'smoothie and acai bowls' },
+    { label: 'Sushi & Japanese', query: 'healthy japanese sushi' },
     { label: 'Wild salmon', query: 'salmon' },
     { label: 'Grass-fed', query: 'grass fed steak' },
     { label: 'No seed oils', query: 'healthy no seed oils' },
@@ -62,6 +64,7 @@ function PinIcon() {
  */
 export function AskBar({
   onAsk,
+  onAskExact,
   busy,
   message,
   variant = 'compact',
@@ -101,8 +104,8 @@ export function AskBar({
           <p className="eyebrow">Hunt4Food</p>
           <h1 className="ask-title">What are you hungry for?</h1>
           <p className="ask-lede">
-            Healthy first — True Food Kitchen–style spots, smoothie bowls, wild salmon, grass-fed and no seed
-            oils — with the next best nearby when nothing is perfect.
+            Healthy sit-down restaurants first — True Food Kitchen–style kitchens, wild salmon, grass-fed steak,
+            sushi and no seed oils. Each with its average entrée price.
           </p>
         </header>
       ) : null}
@@ -119,6 +122,10 @@ export function AskBar({
             inputMode="search"
             enterKeyHint="search"
             autoComplete="off"
+            // Let the phone keyboard fix typos too, on top of Hunt4Food's own spell correction.
+            autoCorrect="on"
+            spellCheck
+            autoCapitalize="none"
             value={text}
             onChange={(event) => setText(event.target.value)}
             placeholder={hero ? 'e.g. “wild salmon”' : 'Search again…'}
@@ -155,6 +162,27 @@ export function AskBar({
           </button>
         ) : null}
       </p>
+      {message?.spelling ? (
+        <p className="ask-message ask-spelling" aria-live="polite">
+          Showing results for <strong>{message.spelling.fixed}</strong>
+          {onAskExact ? (
+            <>
+              {' · '}
+              <button
+                type="button"
+                className="link-button"
+                disabled={busy}
+                onClick={() => {
+                  setText(message.spelling!.typed)
+                  onAskExact(message.spelling!.typed)
+                }}
+              >
+                Search for “{message.spelling.typed}” instead
+              </button>
+            </>
+          ) : null}
+        </p>
+      ) : null}
       {message ? (
         <p className={message.kind === 'problem' ? 'ask-message problem' : 'ask-message'} aria-live="polite">
           {message.kind === 'understood' ? <>Searching for: <strong>{message.text}</strong></> : message.text}

@@ -304,7 +304,11 @@ function SearchFlow() {
   lunchFilterRef.current = lunchFilter
   const [maxMiles, setMaxMiles] = useState<number | null>(null)
   const [asking, setAsking] = useState(false)
-  const [askMessage, setAskMessage] = useState<{ kind: 'understood' | 'problem'; text: string } | null>(null)
+  const [askMessage, setAskMessage] = useState<{
+    kind: 'understood' | 'problem'
+    text: string
+    spelling?: { typed: string; fixed: string } | null
+  } | null>(null)
   const [priceLevels, setPriceLevels] = useState<PriceLevel[]>([])
   const [keyword, setKeyword] = useState(() => params.get('keyword') ?? '')
   const latestSearchRef = useRef({ cuisines, dietary, keyword })
@@ -924,8 +928,8 @@ function SearchFlow() {
   }
 
   /** Plain-language search: parse, find the place, set every filter, then search. */
-  async function askSearch(text: string, picked: CuisineId[] = cuisines) {
-    let parsed = parseSearchQuery(text)
+  async function askSearch(text: string, picked: CuisineId[] = cuisines, exact = false) {
+    let parsed = parseSearchQuery(text, { exact })
     cancelLocate()
     setAsking(true)
     setAskMessage(null)
@@ -936,7 +940,7 @@ function SearchFlow() {
         guessedTown = await findTown(parsed.placeGuess, city?.center).catch(() => null)
         parsed = guessedTown
           ? { ...parsed, location: parsed.placeGuess, placeGuess: null, nearMe: false }
-          : withoutPlaceGuess(parsed)
+          : withoutPlaceGuess(parsed, { exact })
       }
       // "in Dallas" typed under foods already picked with the chips keeps those foods (and kind of healthy).
       const keepPicked = !parsed.cuisines.length && !parsed.healthy && !parsed.keyword && picked.length > 0
@@ -1033,6 +1037,7 @@ function SearchFlow() {
         ...describeParsedQuery({ ...parsed, location: null, nearMe: false }, (id) => cuisineById(id).label),
         kind === 'here' ? `near you in ${shortPlaceLabel(selection.label)}` : `near ${selection.label}${lastAreaNote}`,
       ].join(' · '),
+      spelling: parsed.spelling,
     })
     setScrollToResultsKey((k) => k + 1)
     await runSearch(selection, food, diet, kw)
@@ -1176,6 +1181,7 @@ function SearchFlow() {
     <>
       <AskBar
         onAsk={(text) => void askSearch(text)}
+        onAskExact={(text) => void askSearch(text, cuisines, true)}
         busy={asking}
         message={askMessage}
         variant={step === 'city' && !showMapPicker ? 'hero' : 'compact'}
