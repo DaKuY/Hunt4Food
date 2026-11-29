@@ -166,16 +166,18 @@ export const HEALTHY_DISCOVERY_TERM_GROUPS: string[][] = [
   // Google Places is the whole pool now, so one broad healthy net plus the clean dishes,
   // then the clean brands people mean (True Food Kitchen, Pure Green, Flower Child).
   ['healthy restaurant', 'grass fed steak', 'wild salmon'],
-  ['True Food Kitchen', 'Pure Green', 'Flower Child'],
+  // The brand people mean most, Japanese, and the cleanest cooking fat. No smoothie shops.
+  ['True Food Kitchen', 'sushi', 'beef tallow'],
 ]
 
 /** What each kind of healthy means as a Google / Yelp search phrase. */
 export const FOCUS_DISCOVERY_TERMS: Record<HealthyFocusId, string[]> = {
   smoothie: ['smoothie bowl', 'acai bowl', 'juice bar'],
+  asian: ['sushi', 'japanese restaurant', 'vietnamese restaurant'],
   seafood: ['grilled salmon', 'poke bowl', 'wild caught salmon'],
   steak: ['grass fed steak', 'grass fed burger', 'steakhouse'],
   plant: ['salad bowl', 'vegan restaurant', 'organic salad'],
-  clean: ['organic restaurant', 'farm to table', 'seed oil free restaurant'],
+  clean: ['farm to table', 'seed oil free restaurant', 'beef tallow'],
 }
 
 /**

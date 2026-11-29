@@ -1,5 +1,5 @@
 import { cuisineById } from '../data/cuisines'
-import { healthyInstantBoost, isIndulgentOnly, isPlantForward, matchKnownChain } from './healthySignals'
+import { healthyInstantBoost, isIndulgentOnly, isJapaneseOrAsian, isPlantForward, isSmoothieShop, matchKnownChain } from './healthySignals'
 import { dishSearchAllowsFastFood, keywordBoost } from './keyword'
 import { seedOilGradeScore, type SeedOilInfo } from './seedOil'
 import type {
@@ -271,6 +271,9 @@ export function healthyTilt(place: Restaurant): { points: number; reasons: strin
     if (!reasons.length) reasons.push('Healthier pick: plant-forward menu')
   }
   if (place.vegetarian === 'yes' || place.vegan === 'yes') points += 2
+  if (isJapaneseOrAsian(place)) points += 4
+  // A smoothie counter is a drink, not a meal: it sinks unless it matched what was asked for.
+  if (isSmoothieShop(place)) points -= 10
   if (isIndulgentOnly(place)) points -= 15
   return { points, reasons }
 }

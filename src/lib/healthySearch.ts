@@ -20,6 +20,8 @@ import {
   matchesHealthyFocus,
   matchKnownChain,
   mergeSignals,
+  isJapaneseOrAsian,
+  isSmoothieShop,
 } from './healthySignals'
 import type {
   CitySelection,
@@ -241,6 +243,14 @@ function scoreHealthyPlace(
     }
   }
 
+  if (isJapaneseOrAsian(place) && !isSmoothieShop(place)) {
+    score += 10
+  }
+  // Smoothie and juice counters sink below every real meal unless Smoothies was asked for.
+  if (isSmoothieShop(place) && !opts.selectedCuisines.includes('smoothie')) {
+    score -= 30
+  }
+
   if (opts.selectedCuisines.includes('salmon') && signals.some((s) => s.id === 'salmon')) {
     score += 12
     reasons.push('Matches your Salmon pick')
@@ -305,9 +315,10 @@ export function pickHealthyLanes(
     })
 
   const laneCap = Math.max(1, Math.ceil(limit / 2))
-  // Plain "healthy" is mostly food (True Food Kitchen–style, salmon, steak); smoothie shops
-  // get about a third of the list unless Smoothies was picked.
-  const smoothieCap = focus.includes('smoothie') ? laneCap : Math.max(1, Math.round(limit * 0.3))
+  // Plain "healthy" is food: True Food Kitchen–style, salmon, grass-fed, steak, Japanese.
+  // Smoothie shops never take a slot from real food: they wait until every food option
+  // (and the next-best kitchens) is used, unless Smoothies was picked.
+  const smoothieCap = focus.includes('smoothie') ? laneCap : 0
   const capFor = (lane: string) => (lane === 'smoothie' ? smoothieCap : laneCap)
   const picked: RankedRestaurant[] = []
   const deferred: RankedRestaurant[] = []
@@ -330,13 +341,44 @@ export function pickHealthyLanes(
     laneCounts.set(lane, (laneCounts.get(lane) ?? 0) + 1)
     picked.push(place)
   }
-  // Leftover slots: other places past their lane's cap first, then more locations of a chain.
-  for (const place of [...deferred, ...repeats]) {
+  // Leftover slots: real food past its lane's cap first, then more locations of a chain,
+  // then next-best whole-food kitchens; extra smoothie shops only if the list is still short.
+  const isExtraSmoothie = (place: RankedRestaurant) => (place.lane ?? '') === 'smoothie' && !focus.includes('smoothie')
+  const extraSmoothies = [...deferred, ...repeats].filter(isExtraSmoothie)
+  const extraFood = [...deferred.filter((place) => !isExtraSmoothie(place)), ...repeats.filter((place) => !isExtraSmoothie(place))]
+  for (const place of extraFood) {
     if (picked.length >= limit) break
     picked.push(place)
   }
-  if (picked.length >= limit) return picked
-  return [...picked, ...nextBestPicks(ranked, limit - picked.length, new Set([...exclude, ...picked.map((p) => p.id)]), focus, prefs)]
+  if (picked.length < limit) {
+    const nextBest = nextBestPicks(
+      ranked,
+      limit - picked.length,
+      new Set([...exclude, ...picked.map((p) => p.id), ...extraSmoothies.map((p) => p.id)]),
+      focus,
+      prefs,
+    )
+    picked.push(...nextBest)
+  }
+  // Last resort: one location per smoothie chain, clean juice bars before sugary chains.
+  const sugary = (place: RankedRestaurant) => (matchKnownChain(place)?.sugary ? 1 : 0)
+  const smoothieChains = new Set<string>()
+  const smoothieRepeats: RankedRestaurant[] = []
+  for (const place of [...extraSmoothies].sort((a, b) => sugary(a) - sugary(b) || b.score - a.score)) {
+    if (picked.length >= limit) break
+    const chain = matchKnownChain(place)?.name
+    if (chain && (smoothieChains.has(chain) || chainsUsed.has(chain))) {
+      smoothieRepeats.push(place)
+      continue
+    }
+    if (chain) smoothieChains.add(chain)
+    picked.push(place)
+  }
+  for (const place of smoothieRepeats) {
+    if (picked.length >= limit) break
+    picked.push(place)
+  }
+  return picked
 }
 
 /**

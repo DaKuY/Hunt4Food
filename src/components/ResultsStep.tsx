@@ -88,6 +88,7 @@ const AVOID_LABELS: Record<HealthyFocusId, string> = {
   smoothie: 'smoothie shops',
   steak: 'steakhouses',
   seafood: 'seafood',
+  asian: 'Asian spots',
   plant: 'salad spots',
   clean: 'clean kitchens',
 }

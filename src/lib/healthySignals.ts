@@ -136,20 +136,22 @@ const PRIMARY_SIGNAL_IDS = new Set<HealthySignalId>([
   'locally_sourced',
 ])
 
+// Real food first: grass-fed, beef tallow, wild salmon and steak carry the most weight.
+// A smoothie mention earns nothing on its own (2026-11-29: smoothie shops kept crowding the list).
 const HEALTHY_SIGNAL_WEIGHTS: Record<HealthySignalId, number> = {
-  grass_fed: 38,
-  pasture_raised: 34,
+  grass_fed: 44,
+  pasture_raised: 36,
   no_seed_oils: 42,
   avocado_oil: 30,
   butter: 18,
   organic: 24,
-  wild_caught: 24,
+  wild_caught: 30,
   locally_sourced: 18,
-  salmon: 14,
-  steak: 14,
+  salmon: 24,
+  steak: 22,
   chicken_breast: 9,
-  smoothie: 5,
-  tallow: 30,
+  smoothie: 0,
+  tallow: 40,
 }
 
 function normalizeName(s: string): string {
@@ -198,16 +200,29 @@ function categoryBlob(place: Restaurant): string {
 
 const WHOLE_FOOD_PROTEIN = /\b(seafood|salmon|fish|sushi|sashimi|poke|steak|steaks|steakhouse|steak_house|chophouse|new american|modern american|bistro|mediterranean|greek)\b/
 const PLANT_FORWARD = /\b(vegan|vegetarian|plant[-_ ]based|salad|salads|healthy|organic|farm[-_ ]to[-_ ]table|grain bowls?)\b/
-const SMOOTHIE_JUICE = /\b(smoothies?|juice|juices|juice_bar|juicebars|acai|açaí|acaibowls)\b/
+const SMOOTHIE_JUICE = /\b(smoothies?|juice|juices|juice_bar|juice_shop|juicebars|acai|açaí|acai_shop|acaibowls)\b/
+/** Japanese and other Asian kitchens: fish, rice, broths and vegetables. */
+const JAPANESE_ASIAN = /\b(japanese|japanese_restaurant|sushi|sushi_restaurant|sashimi|izakaya|omakase|teppanyaki|yakitori|poke|hawaiian|vietnamese|vietnamese_restaurant|pho|thai|thai_restaurant|korean|korean_restaurant|asian|asian_restaurant|asianfusion|asian_fusion|pan[-_ ]asian)\b/
+
+export function isJapaneseOrAsian(place: Restaurant): boolean {
+  return JAPANESE_ASIAN.test(categoryBlob(place))
+}
+
+/** Mainly a smoothie / juice / açaí counter (a known smoothie chain, or categories that say so). */
+export function isSmoothieShop(place: Restaurant): boolean {
+  const chain = matchKnownChain(place)
+  if (chain) return chain.lane === 'smoothie'
+  return SMOOTHIE_JUICE.test(categoryBlob(place))
+}
 /** Treats and drinks that are never a healthy pick on their own. */
 const INDULGENT_ONLY = /\b(ice_cream|ice cream|frozen_yogurt|frozen yogurt|donut|donuts|doughnut|doughnuts|dessert|desserts|cake|cakes|cupcake|bakery|pastry|patisserie|candy|chocolate|bubble_tea|bubble tea|boba|coffee_shop|coffee|cookies?|creamery|gelato)\b/
 
 export function isQualityWholeFoodFallback(place: Restaurant, signals: HealthySignal[]): boolean {
   if (isKnownQualityFallback(place)) return true
   const ids = new Set(signals.map((signal) => signal.id))
-  if (ids.has('salmon') || ids.has('steak') || ids.has('wild_caught') || ids.has('chicken_breast')) return true
+  if (ids.has('salmon') || ids.has('steak') || ids.has('wild_caught') || ids.has('chicken_breast') || ids.has('tallow')) return true
   // No bare "grill": it pulls in sports bars and burger joints.
-  return WHOLE_FOOD_PROTEIN.test(categoryBlob(place))
+  return WHOLE_FOOD_PROTEIN.test(categoryBlob(place)) || isJapaneseOrAsian(place)
 }
 
 export function isPlantForward(place: Restaurant): boolean {
@@ -227,25 +242,24 @@ export function isIndulgentOnly(place: Restaurant): boolean {
 
 /**
  * Lower is better; HEALTHY_EXCLUDED_TIER means "not a healthy pick".
- * 0: known healthy brands (True Food Kitchen, Tropical Smoothie Cafe, Pure Green…)
- *    or explicit clean-food evidence (grass-fed, no seed oils, organic…).
- * 1: whole-food restaurants (steak, salmon, seafood, poke, Mediterranean) and
- *    plant-forward spots (vegan, vegetarian, salad).
- * 2: other smoothie / juice / açaí shops.
+ * 0: clean kitchens (True Food Kitchen, Flower Child…) or explicit clean-food evidence
+ *    (grass-fed, beef tallow, no seed oils, wild-caught, organic…).
+ * 1: whole-food restaurants (steak, salmon, seafood, Japanese, sushi, poke, Asian,
+ *    Mediterranean) and plant-forward spots (vegan, vegetarian, salad).
+ * 2: smoothie / juice / açaí shops, clean or sugary: a drink, not a meal, so they come last
+ *    and fill a list only when nothing better is near.
  * Everything else, including dessert, coffee, donut and boba shops, is excluded:
  * healthy mode shows fewer places rather than padding with pizza or a bar & grill.
  */
 export const HEALTHY_EXCLUDED_TIER = 3
+export const SMOOTHIE_TIER = 2
 
 export function healthyQualityTier(place: Restaurant, signals: HealthySignal[]): number {
-  // Healthy and clean first: clean brands and real clean-food evidence lead; sugar-forward chains
-  // rank with other smoothie shops.
-  const chain = matchKnownChain(place)
-  if ((chain && !chain.sugary) || hasPrimaryHealthyEvidence(signals)) return 0
-  if (chain?.sugary) return 2
+  if (isSmoothieShop(place)) return SMOOTHIE_TIER
+  if (matchKnownChain(place) || hasPrimaryHealthyEvidence(signals)) return 0
   if (isIndulgentOnly(place)) return HEALTHY_EXCLUDED_TIER
   if (isQualityWholeFoodFallback(place, signals) || isPlantForward(place)) return 1
-  if (isSmoothieOrJuice(place, signals)) return 2
+  if (isSmoothieOrJuice(place, signals)) return SMOOTHIE_TIER
   return HEALTHY_EXCLUDED_TIER
 }
 
@@ -257,6 +271,7 @@ export function isHealthyMatch(place: Restaurant, signals: HealthySignal[]): boo
 export function healthyCategoryReason(place: Restaurant, signals: HealthySignal[]): string | null {
   if (matchesHealthyFocus(place, signals, 'steak')) return 'Steakhouse — whole-food protein'
   if (matchesHealthyFocus(place, signals, 'seafood')) return 'Salmon, seafood, sushi or poke'
+  if (isJapaneseOrAsian(place)) return 'Japanese / Asian — fish, rice and vegetables'
   if (isPlantForward(place)) return 'Plant-forward: vegan, vegetarian or salad'
   if (isQualityWholeFoodFallback(place, signals)) return 'Whole-food menu (Mediterranean, bistro, grilled proteins)'
   if (isSmoothieOrJuice(place, signals)) return 'Smoothie, juice or açaí bar'
@@ -264,11 +279,12 @@ export function healthyCategoryReason(place: Restaurant, signals: HealthySignal[
 }
 
 export const HEALTHY_FOCUS_OPTIONS: Array<{ id: HealthyFocusId; label: string; hint: string }> = [
-  { id: 'clean', label: 'Clean kitchens', hint: 'True Food Kitchen–style and clean juice bars; grass-fed, organic, no seed oils' },
-  { id: 'smoothie', label: 'Smoothies & bowls', hint: 'Tropical Smoothie, Pure Green, juice and açaí bars' },
-  { id: 'steak', label: 'Steak', hint: 'Steakhouses and grass-fed steak' },
+  { id: 'clean', label: 'Clean kitchens', hint: 'True Food Kitchen–style; grass-fed, beef tallow, organic, no seed oils' },
   { id: 'seafood', label: 'Salmon & seafood', hint: 'Wild salmon, seafood, sushi and poke' },
+  { id: 'steak', label: 'Steak', hint: 'Steakhouses and grass-fed steak' },
+  { id: 'asian', label: 'Japanese & Asian', hint: 'Sushi, sashimi, poke, Vietnamese, Thai, Korean' },
   { id: 'plant', label: 'Plant-forward', hint: 'Vegan, vegetarian and salad spots' },
+  { id: 'smoothie', label: 'Smoothies & bowls', hint: 'Only when you ask: juice and açaí bars' },
 ]
 
 export function isHealthyFocusId(value: string): value is HealthyFocusId {
@@ -285,14 +301,17 @@ export function matchesHealthyFocus(
   const chain = matchKnownChain(place)
   switch (focus) {
     case 'clean':
-      // Clean kitchens, and the organic juice bars without the sugar (Pure Green, Clean Juice, Nekter).
-      return (chain !== null && !chain.sugary) || hasPrimaryHealthyEvidence(signals) || /\b(organic|farm[-_ ]to[-_ ]table)\b/.test(blob)
+      // Clean kitchens (True Food Kitchen–style, grass-fed, tallow, organic); juice bars are their own focus.
+      if (isSmoothieShop(place)) return false
+      return chain?.lane === 'clean_cooking' || hasPrimaryHealthyEvidence(signals) || /\b(organic|farm[-_ ]to[-_ ]table)\b/.test(blob)
     case 'smoothie':
       return chain?.lane === 'smoothie' || isSmoothieOrJuice(place, signals)
     case 'steak':
       return ids.has('steak') || /\b(steak|steaks|steakhouse|steak_house|chophouse)\b/.test(blob)
     case 'seafood':
       return ids.has('salmon') || ids.has('wild_caught') || /\b(seafood|salmon|fish|sushi|sashimi|poke)\b/.test(blob)
+    case 'asian':
+      return isJapaneseOrAsian(place)
     case 'plant':
       return isPlantForward(place)
   }
@@ -315,6 +334,8 @@ export function isPrimarilyFocus(place: Restaurant, focus: HealthyFocusId): bool
       return /\b(seafood|fish|sushi|poke)\b/.test(blob)
     case 'plant':
       return place.vegan === 'only' || place.vegetarian === 'only' || /\b(vegan|vegetarian|salad|salads)\b/.test(blob)
+    case 'asian':
+      return JAPANESE_ASIAN.test(blob)
     case 'clean':
       return false
   }
@@ -411,13 +432,12 @@ export function healthyInstantBoost(place: Restaurant): {
   const reasons: string[] = []
 
   if (chain?.lane === 'clean_cooking') {
-    points += 45
+    points += chain.name === 'True Food Kitchen' ? 60 : 50
     reasons.push(`Known clean-food restaurant like ${chain.name}`)
   } else if (chain && !chain.sugary) {
-    points += 35
+    points += 6
     reasons.push(`Clean juice & smoothie bar like ${chain.name}`)
   } else if (chain) {
-    points += 12
     reasons.push(`Smoothie chain (${chain.name}); ask for no added sugar`)
   }
 
