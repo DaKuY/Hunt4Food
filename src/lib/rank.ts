@@ -1,5 +1,5 @@
 import { cuisineById } from '../data/cuisines'
-import { healthyInstantBoost, isIndulgentOnly, isJapaneseOrAsian, isPlantForward, isSmoothieShop, matchKnownChain } from './healthySignals'
+import { healthyInstantBoost, isIndulgentOnly, isJapaneseOrAsian, isPlantForward, isSmoothieShop, matchKnownChain, uniqueBrands } from './healthySignals'
 import { dishSearchAllowsFastFood, keywordBoost } from './keyword'
 import { seedOilGradeScore, type SeedOilInfo } from './seedOil'
 import type {
@@ -431,9 +431,8 @@ export function rankRestaurants(
     }
   })
 
-  return ranked
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
+  // One branch per restaurant brand; the best-ranked (usually nearest) one stays.
+  return uniqueBrands(ranked.sort((a, b) => b.score - a.score)).slice(0, limit)
 }
 
 export function isProbablyOpenNow(openingHours?: string, now = new Date()): boolean | null {

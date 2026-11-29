@@ -42,7 +42,9 @@ describe('Base Camp header control', () => {
     expect(html).toMatch(/\balt=""/)
     expect(html).not.toMatch(/\btarget=/)
     expect(html).not.toMatch(/window\.open/)
-    expect(header.indexOf(html)).toBeLessThan(header.indexOf('className="top-brand"'))
+    // Same in every Hunt4 app: app logo on the left, Base Camp last (top right).
+    expect(header.indexOf(html)).toBeGreaterThan(header.indexOf('className="top-brand"'))
+    expect(header.indexOf(html)).toBeGreaterThan(header.indexOf('</nav>'))
     expect(header).toContain('className="top-brand"')
   })
 
@@ -60,7 +62,8 @@ describe('Base Camp header control', () => {
     expect(html).not.toMatch(/router\.back/)
     expect(header).not.toMatch(/<Link\b[^>]*\bto=["']\/["']/)
     expect(header).not.toMatch(/<Link\b[^>]*\bhref=["']https:\/\/andrewcamero\.com\//)
-    expect(header).not.toMatch(/<Link\b[^>]*>[\s\S]*?7D1A58C5/)
+    // No <Link> wraps the Base Camp logo (look inside each Link only).
+    expect(header).not.toMatch(/<Link\b[^>]*>(?:(?!<\/Link>)[\s\S])*?7D1A58C5/)
   })
 })
 

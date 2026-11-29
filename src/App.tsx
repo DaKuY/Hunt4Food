@@ -1432,21 +1432,9 @@ function Shell() {
     <SearchNavContext.Provider value={{ searchNav, setSearchNav }}>
     <div className="app-shell">
       <div className="atmosphere" aria-hidden />
+      {/* Same in every Hunt4 app: the app's logo on the left, Base Camp on the right. */}
       <header className="topbar">
         <div className="topbar-brands">
-          <a
-            href={LODGE_HOME}
-            className="base-camp-home"
-            aria-label="Base Camp home"
-            onClick={leaveToLodge}
-          >
-            <img
-              src="/logos/7D1A58C5-AFB4-4707-9696-BC085F5048A5.png"
-              alt=""
-              draggable={false}
-              decoding="async"
-            />
-          </a>
           <button type="button" className="top-brand" onClick={goHome} aria-label={brandAriaLabel()}>
             <BrandMark />
           </button>
@@ -1460,6 +1448,19 @@ function Shell() {
           <Link to="/taste">My Taste</Link>
           <Link to="/settings">Settings</Link>
         </nav>
+        <a
+          href={LODGE_HOME}
+          className="base-camp-home"
+          aria-label="Base Camp home"
+          onClick={leaveToLodge}
+        >
+          <img
+            src="/logos/7D1A58C5-AFB4-4707-9696-BC085F5048A5.png"
+            alt=""
+            draggable={false}
+            decoding="async"
+          />
+        </a>
       </header>
       <main>
         <Routes>

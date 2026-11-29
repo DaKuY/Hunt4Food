@@ -96,12 +96,27 @@ describe('healthy ranking', () => {
     expect(top.slice(0, 4).filter((id) => smoothieIds.includes(id)).length).toBeLessThanOrEqual(1)
   })
 
-  it('still returns every place when asked for the full list', () => {
+  it('never shows two branches of one restaurant, even for the full list (2026-11-29 recording)', () => {
+    const near = (place: ReturnType<typeof ranked>, km: number) => ({ ...place, distanceKm: km })
     const pool = [
-      ranked({ id: 'ts1', name: 'Tropical Smoothie Cafe' }, 90),
-      ranked({ id: 'ts2', name: 'Tropical Smoothie Cafe' }, 89),
+      near(ranked({ id: 'salata-far', name: 'Salata', cuisines: ['salad'] }, 95), 6.4),
+      near(ranked({ id: 'cava-near', name: 'CAVA', cuisines: ['mediterranean'] }, 90), 2.1),
+      near(ranked({ id: 'salata-near', name: 'Salata - Coppell', cuisines: ['salad'] }, 80), 2.1),
+      near(ranked({ id: 'cava-far', name: 'CAVA (Legacy West)', cuisines: ['mediterranean'] }, 70), 7.4),
+      near(ranked({ id: 'ts1', name: 'Tropical Smoothie Cafe' }, 60), 3),
+      near(ranked({ id: 'ts2', name: 'Tropical Smoothie Cafe' }, 59), 5),
     ]
-    expect(pickHealthyLanes(pool, pool.length).map((p) => p.id)).toEqual(['ts1', 'ts2'])
+    const ids = pickHealthyLanes(pool, pool.length).map((p) => p.id)
+    expect(ids).toEqual(expect.arrayContaining(['salata-near', 'cava-near', 'ts1']))
+    for (const id of ['salata-far', 'cava-far', 'ts2']) expect(ids).not.toContain(id)
+  })
+
+  it('never counts a pizzeria or burger joint as healthy on a vegetarian tag alone', () => {
+    const pizza = place({ name: 'iFratelli Pizza', cuisines: ['pizza', 'italian_pizza', 'american'], vegan: 'yes', vegetarian: 'yes' })
+    expect(healthyQualityTier(pizza, [])).toBe(3)
+    expect(pickHealthyLanes([ranked({ ...pizza, id: 'pz' }, 99)], 5).map((p) => p.id)).not.toContain('pz')
+    // Real clean-food evidence still counts.
+    expect(healthyQualityTier(place({ name: 'Burger Barn', cuisines: ['burger'] }), [{ id: 'grass_fed', label: 'Grass-fed', source: 'listing' }])).toBe(0)
   })
 })
 

@@ -30,6 +30,7 @@ import {
   mergeSignals,
   isJapaneseOrAsian,
   isSmoothieShop,
+  uniqueBrands,
 } from './healthySignals'
 import type {
   CitySelection,
@@ -305,6 +306,9 @@ export function pickHealthyLanes(
   ranked = ranked.map((place) =>
     place.nextBest ? { ...place, nextBest: undefined, reasons: place.reasons.filter((r) => !r.startsWith('Next best')) } : place,
   )
+  // Never two branches of one restaurant (2026-11-29: Salata and CAVA each showed twice):
+  // keep the nearest branch; the others are never used, not even to fill the list.
+  ranked = uniqueBrands(ranked)
   const ordered = ranked
     .filter((place) => !exclude.has(place.id))
     .filter((place) => isHealthyMatch(place, place.signals ?? []))
