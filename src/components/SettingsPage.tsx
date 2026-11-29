@@ -1,36 +1,26 @@
 import { useState } from 'react'
 import { getGoogleQuota, googleQuotaMessage } from '../lib/googleQuota'
-import { isAllowedProxyUrl, jsonpGet, ratingsProxyConfigured, ratingsProxyUrl } from '../lib/ratingsProxy'
+import { proxyGet } from '../lib/ratingsProxy'
 import { loadSettings, saveSettings } from '../lib/settings'
 
 export function SettingsPage() {
   const initial = loadSettings()
   const [googleKey, setGoogleKey] = useState(() => initial.googlePlacesApiKey)
-  const [proxyUrl, setProxyUrl] = useState(() => initial.ratingsProxyUrl)
   const [message, setMessage] = useState<string | null>(null)
   const [testResult, setTestResult] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
   const quota = getGoogleQuota()
 
   function save() {
-    if (proxyUrl.trim() && !isAllowedProxyUrl(proxyUrl)) {
-      setMessage('Proxy URL must be a Google Apps Script web app URL ending in /exec.')
-      return
-    }
     saveSettings({
       googlePlacesApiKey: googleKey.trim(),
-      ratingsProxyUrl: proxyUrl.trim(),
+      ratingsProxyUrl: '',
     })
     setMessage('Saved.')
     setTestResult(null)
   }
 
   async function testProxy() {
-    const url = proxyUrl.trim() || ratingsProxyUrl()
-    if (!url) {
-      setTestResult('Add a proxy URL first (see instructions below).')
-      return
-    }
     setTesting(true)
     setTestResult(null)
     try {
@@ -45,20 +35,19 @@ export function SettingsPage() {
       if (settings.googlePlacesApiKey) googleParams.googleKey = settings.googlePlacesApiKey
 
       const [yelp, ta, google] = await Promise.all([
-        jsonpGet<{ rating?: number | null; reviewCount?: number | null; price?: string | null; error?: string }>(url, {
+        proxyGet<{ rating?: number | null; reviewCount?: number | null; price?: string | null; error?: string }>({
           source: 'yelp',
           name: 'Pizzeria',
           city: 'San Francisco',
           lat: '37.7749',
           lon: '-122.4194',
         }),
-        jsonpGet<{ rating?: number | null; reviewCount?: number | null; error?: string }>(url, {
+        proxyGet<{ rating?: number | null; reviewCount?: number | null; error?: string }>({
           source: 'tripadvisor',
           name: 'Pizzeria',
           city: 'San Francisco',
         }),
-        jsonpGet<{ rating?: number | null; reviewCount?: number | null; priceLevel?: string | null; error?: string }>(
-          url,
+        proxyGet<{ rating?: number | null; reviewCount?: number | null; priceLevel?: string | null; error?: string }>(
           googleParams,
         ),
       ])
@@ -73,10 +62,10 @@ export function SettingsPage() {
       const googleText =
         google.rating != null
           ? `Google ${google.rating}★ (${google.reviewCount ?? '?'} reviews)`
-          : google.error || 'Google: redeploy proxy with latest Code.gs'
+          : google.error || 'Google: no rating'
       setTestResult(`${googleText} · ${yelpText} · ${taText}`)
     } catch (e) {
-      setTestResult(`Proxy failed: ${(e as Error).message}`)
+      setTestResult(`Ratings check failed: ${(e as Error).message}`)
     } finally {
       setTesting(false)
     }
@@ -88,9 +77,9 @@ export function SettingsPage() {
         <p className="eyebrow">Settings</p>
         <h2>Ratings &amp; API keys</h2>
         <p className="lede">
-          Google, Yelp, and TripAdvisor ratings run through the free Apps Script proxy. Google and
-          TripAdvisor fall back to public search snippets when the Places API is unavailable — no Google
-          Cloud setup required for basic stars.
+          Google, Yelp and TripAdvisor ratings come from Hunt4Food&apos;s own server, using the keys set in
+          Vercel. Answers are shared between everyone for a day, so repeat lookups are free. Nothing to set
+          up here.
         </p>
       </header>
 
@@ -114,52 +103,16 @@ export function SettingsPage() {
         />
       </label>
       <p className="muted small">
-        Ratings work without this. Add a server-side key in Apps Script properties if you want official
-        price levels from the Places API.
+        Ratings work without this: the server uses <code>GOOGLE_PLACES_API_KEY</code> and{' '}
+        <code>YELP_API_KEY</code> from Vercel.
       </p>
-
-      <label className="field">
-        <span>Yelp / TripAdvisor ratings proxy URL</span>
-        <input
-          type="url"
-          value={proxyUrl}
-          onChange={(e) => setProxyUrl(e.target.value)}
-          placeholder={
-            ratingsProxyConfigured()
-              ? 'Using built-in site proxy (override here if needed)'
-              : 'https://script.google.com/macros/s/…/exec'
-          }
-          autoComplete="off"
-        />
-      </label>
-      {!ratingsProxyConfigured() && !proxyUrl.trim() && (
-        <p className="banner warn">
-          Yelp and TripAdvisor stars are hidden until you deploy the free proxy. See{' '}
-          <code>scripts/ratings-proxy/README.md</code> in the repo, or follow the steps below.
-        </p>
-      )}
-      <ol className="muted small setup-steps">
-        <li>
-          Open <a href="https://script.google.com">script.google.com</a> → New project → paste{' '}
-          <code>scripts/ratings-proxy/Code.gs</code> → Save
-        </li>
-        <li>
-          Project Settings → Script properties → add <code>YELP_API_KEY</code> (free at{' '}
-          <a href="https://www.yelp.com/developers/v3/manage_app">Yelp Fusion</a>, recommended)
-        </li>
-        <li>Deploy → Web app → Execute as Me, access Anyone → copy the /exec URL here</li>
-        <li>
-          Optional: add the same URL as GitHub environment secret <code>VITE_RATINGS_PROXY_URL</code> so all
-          visitors get ratings without visiting Settings
-        </li>
-      </ol>
 
       <div className="btn-row">
         <button type="button" className="btn primary" onClick={save}>
           Save settings
         </button>
         <button type="button" className="btn ghost" onClick={() => void testProxy()} disabled={testing}>
-          {testing ? 'Testing…' : 'Test proxy'}
+          {testing ? 'Testing…' : 'Test ratings'}
         </button>
       </div>
       {testResult && <p className="muted small">{testResult}</p>}

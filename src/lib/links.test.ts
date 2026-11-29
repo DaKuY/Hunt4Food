@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { buildSearchShareUrl, menuOrWebsiteUrl, safeExternalUrl } from './links'
-import { BUILTIN_RATINGS_PROXY_URL, isAllowedProxyUrl } from './ratingsProxy'
+import { isAllowedProxyUrl, SERVER_PROXY_URL } from './ratingsProxy'
 import type { Restaurant } from './types'
 
 const place = (website?: string): Restaurant => ({
@@ -40,16 +40,10 @@ describe('menuOrWebsiteUrl', () => {
 })
 
 describe('isAllowedProxyUrl', () => {
-  it('accepts Apps Script web-app URLs', () => {
-    expect(isAllowedProxyUrl(BUILTIN_RATINGS_PROXY_URL)).toBe(true)
-    expect(isAllowedProxyUrl('https://script.google.com/a/example.com/macros/s/AKfy-1_x/exec')).toBe(true)
-  })
-
-  it('rejects any other script source', () => {
-    expect(isAllowedProxyUrl('https://evil.example/exec')).toBe(false)
-    expect(isAllowedProxyUrl('https://script.google.com.evil.example/macros/s/x/exec')).toBe(false)
-    expect(isAllowedProxyUrl('http://script.google.com/macros/s/x/exec')).toBe(false)
-    expect(isAllowedProxyUrl('https://script.google.com/macros/s/x/exec?callback=alert')).toBe(false)
+  it('only allows the app\'s own /api/proxy (the Apps Script proxy is retired)', () => {
+    expect(isAllowedProxyUrl(SERVER_PROXY_URL)).toBe(true)
+    expect(isAllowedProxyUrl('https://script.google.com/macros/s/AKfy-1_x/exec')).toBe(false)
+    expect(isAllowedProxyUrl('https://evil.example/x.js')).toBe(false)
   })
 })
 

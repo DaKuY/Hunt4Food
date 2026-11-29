@@ -1,7 +1,7 @@
 import { googleMapsUrl, tripadvisorUrl, yelpUrl } from './links'
 import { fetchGoogleViaDdg } from './googleMaps'
 import { googlePriceLevel, mergePrice, yelpPriceLevel, type PriceLevel, type PriceRange } from './priceRange'
-import { jsonpGet, ratingsProxyUrl } from './ratingsProxy'
+import { proxyGet } from './ratingsProxy'
 import { cacheTtlUntilEndOfUtcDay, readCache, utcDayKey, writeCache } from './storage'
 import { fetchTripAdvisorViaDdg } from './tripadvisor'
 import type { Restaurant } from './types'
@@ -177,17 +177,12 @@ async function fetchProxyRating(
   place: Restaurant,
   cityLabel: string,
 ): Promise<Pick<SourceRating, 'rating' | 'reviewCount' | 'url' | 'priceLevel' | 'priceLabel' | 'error'>> {
-  const proxy = ratingsProxyUrl()
   const fallbackUrl =
     source === 'google'
       ? googleMapsUrl(place, cityLabel)
       : source === 'yelp'
         ? yelpUrl(place, cityLabel)
         : tripadvisorUrl(place, cityLabel)
-  if (!proxy) {
-    throw new Error('Ratings proxy not configured')
-  }
-
   const params: Record<string, string> = {
     source,
     name: place.name,
@@ -196,7 +191,7 @@ async function fetchProxyRating(
     lon: String(place.lon),
   }
 
-  const data = await jsonpGet<{
+  const data = await proxyGet<{
     rating?: number | null
     reviewCount?: number | null
     url?: string
@@ -204,7 +199,7 @@ async function fetchProxyRating(
     priceLevel?: string | number | null
     matchedName?: string | null
     error?: string
-  }>(proxy, params)
+  }>(params)
 
   if (data.error && data.rating == null && data.priceLevel == null && data.price == null) {
     throw new Error(data.error)
@@ -251,7 +246,7 @@ async function resolveGoogleRating(
 
   if (signal?.aborted) return base
 
-  if (ratingsProxyUrl()) {
+  {
     try {
       const data = await fetchProxyRating('google', place, cityLabel)
       if (data.rating != null) {
@@ -284,7 +279,7 @@ async function resolveGoogleRating(
 
   const result: SourceRating = {
     ...base,
-    error: ratingsProxyUrl() ? 'Google rating unavailable' : 'Deploy ratings proxy (see Settings)',
+    error: 'Google rating unavailable',
   }
   writeSourceCache(place, cityLabel, 'google', result)
   return result
@@ -328,14 +323,7 @@ async function resolveProxyRating(
     writeSourceCache(place, cityLabel, source, result)
     return result
   } catch {
-    const msg =
-      source === 'yelp'
-        ? ratingsProxyUrl()
-          ? 'Yelp rating unavailable'
-          : 'Deploy ratings proxy (see Settings)'
-        : ratingsProxyUrl()
-          ? 'TripAdvisor rating unavailable'
-          : 'Deploy ratings proxy (see Settings)'
+    const msg = source === 'yelp' ? 'Yelp rating unavailable' : 'TripAdvisor rating unavailable'
     const result: SourceRating = { ...base, error: msg }
     writeSourceCache(place, cityLabel, source, result)
     return result

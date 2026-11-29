@@ -1,7 +1,8 @@
 import { cuisineById } from '../data/cuisines'
 import { googlePriceLevel, yelpPriceLevel } from './priceRange'
 import { seedSourceRating } from './ratings'
-import { cacheTtlUntilEndOfUtcDay, readCache, utcDayKey, writeCache } from './storage'
+import { phoneCacheTtl, readCache, utcDayKey, writeCache } from './storage'
+import { shareableCoordinate } from './ratingsProxy'
 import type { CitySelection, CuisineId, DietaryId, HealthyFocusId, Restaurant } from './types'
 
 export type ProviderCandidate = {
@@ -228,10 +229,10 @@ async function fetchProviderCandidates(
   // About a 1 km grid: the default search runs on every open, and a phone's fix wobbles
   // a little each time, so nearby opens on the same day reuse one set of Google / Yelp lookups.
   const cacheKey = [
-    'providerDiscovery:v3',
+    'providerDiscovery:v4',
     utcDayKey(),
-    city.center.lat.toFixed(2),
-    city.center.lon.toFixed(2),
+    shareableCoordinate(city.center.lat),
+    shareableCoordinate(city.center.lon),
     terms.map((term) => term.toLowerCase()).sort().join('|'),
     radiusMeters ? `r${radiusMeters}` : '',
   ].join(':')
@@ -242,8 +243,9 @@ async function fetchProviderCandidates(
   }
 
   const params = new URLSearchParams({
-    lat: String(city.center.lat),
-    lon: String(city.center.lon),
+    // Rounded to ~2 km: every phone in the area asks the same URL, so Vercel's shared cache answers.
+    lat: shareableCoordinate(city.center.lat),
+    lon: shareableCoordinate(city.center.lon),
     city: city.label,
     terms: terms.join('|'),
   })
@@ -258,7 +260,7 @@ async function fetchProviderCandidates(
   const places = data.places ?? []
   const sources = { google: Boolean(data.sources?.google), yelp: Boolean(data.sources?.yelp) }
   lastSources = sources
-  if (places.length) writeCache(cacheKey, { places, sources }, cacheTtlUntilEndOfUtcDay())
+  if (places.length) writeCache(cacheKey, { places, sources }, phoneCacheTtl())
   return places
 }
 

@@ -10,10 +10,10 @@ const KEY = 'settings'
 export function loadSettings(): AppSettings {
   const fromStorage = readJson<Partial<AppSettings>>(KEY, {})
   const googleFromEnv = import.meta.env.VITE_GOOGLE_PLACES_API_KEY as string | undefined
-  const proxyFromEnv = import.meta.env.VITE_RATINGS_PROXY_URL as string | undefined
   return {
     googlePlacesApiKey: fromStorage.googlePlacesApiKey || googleFromEnv || '',
-    ratingsProxyUrl: fromStorage.ratingsProxyUrl || proxyFromEnv || '',
+    // Retired: ratings use the app's own /api/proxy. Kept so older saved settings still load.
+    ratingsProxyUrl: '',
   }
 }
 

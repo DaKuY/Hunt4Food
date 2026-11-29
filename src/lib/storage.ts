@@ -1,7 +1,7 @@
 const PREFIX = 'openplate:'
 
 /** Bump to wipe all cached API responses on next app load. */
-export const CACHE_GENERATION = 3
+export const CACHE_GENERATION = 4
 
 export function readJson<T>(key: string, fallback: T): T {
   try {
@@ -60,6 +60,15 @@ export function cacheTtlUntilEndOfUtcDay(): number {
   const now = new Date()
   const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
   return Math.max(60_000, end - now.getTime())
+}
+
+/**
+ * How long a phone keeps search results: 3 hours (never past midnight UTC). The shared server
+ * cache holds the same answers for a day, so a fresh phone lookup is still free and fast;
+ * this only keeps lists from feeling stuck all day.
+ */
+export function phoneCacheTtl(): number {
+  return Math.min(3 * 60 * 60 * 1000, cacheTtlUntilEndOfUtcDay())
 }
 
 /** Clear every cached API response when CACHE_GENERATION increases. */

@@ -1,5 +1,5 @@
-import { jsonpGet, ratingsProxyUrl } from './ratingsProxy'
-import { cacheTtlUntilEndOfUtcDay, readCache, utcDayKey, writeCache } from './storage'
+import { proxyGet, shareableCoordinate } from './ratingsProxy'
+import { phoneCacheTtl, readCache, utcDayKey, writeCache } from './storage'
 import { seedSourceRating } from './ratings'
 import { googlePriceLevel, yelpPriceLevel } from './priceRange'
 import {
@@ -471,15 +471,12 @@ async function fetchHealthyDiscover(
   city: CitySelection,
   radiusMeters?: number,
 ): Promise<HealthyDiscoverResponse> {
-  const proxy = ratingsProxyUrl()
-  if (!proxy) return { places: [], snippets: [], error: 'Ratings proxy not configured' }
-  return jsonpGet<HealthyDiscoverResponse>(
-    proxy,
+  return proxyGet<HealthyDiscoverResponse>(
     {
       source: 'healthyDiscover',
       city: city.label,
-      lat: String(city.center.lat),
-      lon: String(city.center.lon),
+      lat: shareableCoordinate(city.center.lat),
+      lon: shareableCoordinate(city.center.lon),
       ...(radiusMeters ? { radius: String(radiusMeters) } : {}),
     },
     DISCOVER_TIMEOUT_MS,
@@ -490,12 +487,9 @@ async function fetchHealthyReviews(
   places: RankedRestaurant[],
   cityLabel: string,
 ): Promise<HealthyReviewsResponse> {
-  const proxy = ratingsProxyUrl()
-  if (!proxy) return { reviews: {} }
   const withYelp = places.filter((p) => p.yelpId).slice(0, 12)
   if (!withYelp.length) return { reviews: {} }
-  return jsonpGet<HealthyReviewsResponse>(
-    proxy,
+  return proxyGet<HealthyReviewsResponse>(
     {
       source: 'healthyReviews',
       city: cityLabel,
@@ -778,7 +772,7 @@ export async function runHealthyHunt(opts: {
   }
 
   const result = { displayed, pool: ranked }
-  writeCache(key, result, cacheTtlUntilEndOfUtcDay())
+  writeCache(key, result, phoneCacheTtl())
   opts.onProgress?.({
     status:
       'Clean-food signals come from public listings and reviews; when none are found, Hunt4Food falls back to quality whole-food restaurants.',
