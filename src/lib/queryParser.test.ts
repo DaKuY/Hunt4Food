@@ -136,9 +136,12 @@ describe('parseSearchQuery lunch', () => {
     expect(parseSearchQuery('Coppell')).toMatchObject({ placeGuess: 'coppell', keyword: '' })
     expect(parseSearchQuery('healthy food in Coppell')).toMatchObject({ location: 'coppell', placeGuess: null })
     expect(parseSearchQuery('smoothies near me')).toMatchObject({ placeGuess: null })
-    const birria = parseSearchQuery('birria')
-    expect(birria.placeGuess).toBe('birria')
-    expect(withoutPlaceGuess(birria)).toMatchObject({ keyword: 'birria', placeGuess: null })
+    // A word that is neither food nor filler is guessed as a town, and given back when it is not one.
+    const unknown = parseSearchQuery('zarzuela')
+    expect(unknown.placeGuess).toBe('zarzuela')
+    expect(withoutPlaceGuess(unknown)).toMatchObject({ keyword: 'zarzuela', placeGuess: null })
+    // Known dishes are food straight away (2026-11-29): no town lookup for "birria".
+    expect(parseSearchQuery('birria')).toMatchObject({ keyword: 'birria', placeGuess: null })
   })
 
   it('names the kind of healthy in the confirmation line', () => {

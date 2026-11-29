@@ -196,11 +196,18 @@ export function ResultsStep({
           </h3>
           <p className="meta">
             {place.cuisines.slice(0, 3).map((c) => c.replace(/_/g, ' ')).join(' · ') || place.amenity || 'Restaurant'}
-            {ratings?.price.label ? (
+            {ratings?.price.label || ratings?.price.entree ? (
               <>
                 {' · '}
-                <span className="price-range" title="Typical price range">
-                  {ratings.price.label}
+                <span
+                  className="price-range"
+                  title={
+                    ratings.price.entreeBasis === 'range'
+                      ? 'Average entrée, estimated from Google’s typical spend per person'
+                      : 'Average entrée, estimated from the price level'
+                  }
+                >
+                  {[ratings.price.label, ratings.price.entree ? `avg entrée ${ratings.price.entree}` : null].filter(Boolean).join(' · ')}
                 </span>
               </>
             ) : null}

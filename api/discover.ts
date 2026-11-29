@@ -19,6 +19,8 @@ type ProviderCandidate = {
   url?: string | null
   /** Google's editorial summary ("Organic, plant-forward bowls…"): healthy evidence. */
   summary?: string
+  /** Google's typical spend per person in USD (20–30): the average-entrée estimate. */
+  perPerson?: { start: number | null; end: number | null } | null
   servesVegetarianFood?: boolean
   matchedTerm: string
 }
@@ -105,9 +107,26 @@ export const GOOGLE_FIELD_MASK = [
   'places.websiteUri',
   'places.nationalPhoneNumber',
   'places.priceLevel',
+  // Same Text Search Enterprise tier as priceLevel and rating: no extra cost.
+  'places.priceRange',
   'places.editorialSummary',
   'places.servesVegetarianFood',
 ].join(',')
+
+/** Google's priceRange in whole US dollars; anything else (other currencies, no data) is null. */
+export function perPersonUsd(range?: {
+  startPrice?: { currencyCode?: string; units?: string }
+  endPrice?: { currencyCode?: string; units?: string }
+}): { start: number | null; end: number | null } | null {
+  const usd = (price?: { currencyCode?: string; units?: string }) => {
+    if (!price || (price.currencyCode && price.currencyCode !== 'USD')) return null
+    const value = Number(price.units)
+    return Number.isFinite(value) && value > 0 ? value : null
+  }
+  const start = usd(range?.startPrice)
+  const end = usd(range?.endPrice)
+  return start == null && end == null ? null : { start, end }
+}
 
 async function googleSearch(
   apiKey: string,
@@ -158,6 +177,7 @@ async function googleSearch(
       websiteUri?: string
       nationalPhoneNumber?: string
       priceLevel?: string
+      priceRange?: { startPrice?: { currencyCode?: string; units?: string }; endPrice?: { currencyCode?: string; units?: string } }
     }>
   }
 
@@ -181,6 +201,7 @@ async function googleSearch(
       priceLevel: place.priceLevel ?? null,
       url: place.googleMapsUri ?? null,
       summary: place.editorialSummary?.text?.trim().slice(0, 400) || undefined,
+      perPerson: perPersonUsd(place.priceRange),
       servesVegetarianFood: place.servesVegetarianFood ?? undefined,
       matchedTerm: term,
     }]

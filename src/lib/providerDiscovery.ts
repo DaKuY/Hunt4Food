@@ -1,3 +1,4 @@
+import { dishPlaceSearch } from './keyword'
 import { cuisineById } from '../data/cuisines'
 import { googlePriceLevel, yelpPriceLevel } from './priceRange'
 import { seedSourceRating } from './ratings'
@@ -22,6 +23,7 @@ export type ProviderCandidate = {
   url?: string | null
   summary?: string
   servesVegetarianFood?: boolean
+  perPerson?: { start: number | null; end: number | null } | null
   matchedTerm: string
 }
 
@@ -93,6 +95,7 @@ function seedCandidateRating(place: Restaurant, cityLabel: string, candidate: Pr
       reviewCount: candidate.reviewCount ?? null,
       ...(candidate.url ? { url: candidate.url } : {}),
       priceLevel: googlePriceLevel(candidate.priceLevel),
+      perPerson: candidate.perPerson ?? null,
     })
   } else {
     seedSourceRating(place, cityLabel, 'yelp', {
@@ -111,6 +114,9 @@ export function buildDiscoveryTerms(
   const terms: string[] = []
   const trimmedKeyword = keyword?.trim()
   if (trimmedKeyword) terms.push(trimmedKeyword)
+  // A dish menus rarely spell out: also ask for the kind of kitchen that serves it.
+  const dishPlace = trimmedKeyword ? dishPlaceSearch(trimmedKeyword) : null
+  if (dishPlace) terms.push(dishPlace)
 
   const cuisines = selectedCuisines.filter((id) => id !== 'healthy')
   for (const id of cuisines) terms.push(cuisineById(id).label)
@@ -175,9 +181,9 @@ export const HEALTHY_DISCOVERY_TERM_GROUPS: string[][] = [
 export const FOCUS_DISCOVERY_TERMS: Record<HealthyFocusId, string[]> = {
   smoothie: ['smoothie bowl', 'acai bowl', 'juice bar'],
   asian: ['sushi', 'japanese restaurant', 'vietnamese restaurant'],
-  seafood: ['grilled salmon', 'poke bowl', 'wild caught salmon'],
+  seafood: ['grilled salmon', 'seafood restaurant', 'wild caught salmon'],
   steak: ['grass fed steak', 'grass fed burger', 'steakhouse'],
-  plant: ['salad bowl', 'vegan restaurant', 'organic salad'],
+  plant: ['vegan restaurant', 'vegetarian restaurant', 'farm to table restaurant'],
   clean: ['farm to table', 'seed oil free restaurant', 'beef tallow'],
 }
 

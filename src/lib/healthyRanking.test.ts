@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { extractHealthySignals, healthyInstantBoost, healthyQualityTier, matchKnownChain } from './healthySignals'
+import { extractHealthySignals, healthyInstantBoost, healthyQualityTier, isFastServe, matchKnownChain } from './healthySignals'
 import { pickHealthyLanes } from './healthySearch'
 import { buildAreaQuery } from './overpass'
 import { discoverHealthyCandidates, HEALTHY_DISCOVERY_TERM_GROUPS } from './providerDiscovery'
@@ -99,16 +99,38 @@ describe('healthy ranking', () => {
   it('never shows two branches of one restaurant, even for the full list (2026-11-29 recording)', () => {
     const near = (place: ReturnType<typeof ranked>, km: number) => ({ ...place, distanceKm: km })
     const pool = [
-      near(ranked({ id: 'salata-far', name: 'Salata', cuisines: ['salad'] }, 95), 6.4),
-      near(ranked({ id: 'cava-near', name: 'CAVA', cuisines: ['mediterranean'] }, 90), 2.1),
-      near(ranked({ id: 'salata-near', name: 'Salata - Coppell', cuisines: ['salad'] }, 80), 2.1),
-      near(ranked({ id: 'cava-far', name: 'CAVA (Legacy West)', cuisines: ['mediterranean'] }, 70), 7.4),
-      near(ranked({ id: 'ts1', name: 'Tropical Smoothie Cafe' }, 60), 3),
-      near(ranked({ id: 'ts2', name: 'Tropical Smoothie Cafe' }, 59), 5),
+      near(ranked({ id: 'tfk-far', name: 'True Food Kitchen', cuisines: ['american'] }, 95), 6.4),
+      near(ranked({ id: 'olive-near', name: 'Olive Grill', cuisines: ['mediterranean'] }, 90), 2.1),
+      near(ranked({ id: 'tfk-near', name: 'True Food Kitchen - Legacy West', cuisines: ['american'] }, 80), 2.1),
+      near(ranked({ id: 'olive-far', name: 'Olive Grill (Plano)', cuisines: ['mediterranean'] }, 70), 7.4),
     ]
     const ids = pickHealthyLanes(pool, pool.length).map((p) => p.id)
-    expect(ids).toEqual(expect.arrayContaining(['salata-near', 'cava-near', 'ts1']))
-    for (const id of ['salata-far', 'cava-far', 'ts2']) expect(ids).not.toContain(id)
+    expect(ids).toEqual(expect.arrayContaining(['tfk-near', 'olive-near']))
+    for (const id of ['tfk-far', 'olive-far']) expect(ids).not.toContain(id)
+  })
+
+  it('leaves out CAVA-style counters, fast food and smoothie shops; sit-down kitchens stay (2026-11-29)', () => {
+    for (const name of ['CAVA', 'Sweetgreen', 'Salata - Coppell', 'Chipotle Mexican Grill', 'Panera Bread', "Jason's Deli", 'Smoothie King', 'Pure Green']) {
+      expect(isFastServe(place({ name })), name).toBe(true)
+    }
+    expect(isFastServe(place({ name: 'Local Juice Co', cuisines: ['juice'] }))).toBe(true)
+    expect(isFastServe(place({ name: 'Mama Fu', amenity: 'fast_food' }))).toBe(true)
+    expect(isFastServe(place({ name: 'Poke Paradise', cuisines: ['poke', 'hawaiian'] }))).toBe(true)
+    for (const name of ['True Food Kitchen', 'Flower Child', 'Seasons 52', 'Local Chophouse']) {
+      expect(isFastServe(place({ name, amenity: 'restaurant' })), name).toBe(false)
+    }
+    // A sushi restaurant that also serves poke is a sit-down place.
+    expect(isFastServe(place({ name: 'Ohana Sushi & Poke', cuisines: ['sushi', 'poke'] }))).toBe(false)
+    const pool = [
+      ranked({ id: 'cava', name: 'CAVA', cuisines: ['mediterranean'] }, 99),
+      ranked({ id: 'sk', name: 'Smoothie King' }, 98),
+      ranked({ id: 'tfk', name: 'True Food Kitchen' }, 70),
+      ranked({ id: 'sea', name: 'Salt Water Seafood', cuisines: ['seafood'] }, 60),
+    ]
+    expect(pickHealthyLanes(pool, 10).map((p) => p.id)).toEqual(['tfk', 'sea'])
+    // "Fast" / "quick" brings counter service back; Smoothies brings smoothie shops back.
+    expect(pickHealthyLanes(pool, 10, undefined, [], { quick: true }).map((p) => p.id)).toContain('cava')
+    expect(pickHealthyLanes(pool, 10, undefined, ['smoothie']).map((p) => p.id)).toContain('sk')
   })
 
   it('never counts a pizzeria or burger joint as healthy on a vegetarian tag alone', () => {

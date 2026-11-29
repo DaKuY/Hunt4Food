@@ -1,5 +1,6 @@
 import { CUISINES } from '../data/cuisines'
 import { KNOWN_HEALTHY_CHAINS } from './healthySignals'
+import { DISH_WORDS } from './keyword'
 import type { PriceLevel } from './priceRange'
 import type { CuisineId, DietaryId, HealthyFocusId } from './types'
 
@@ -108,8 +109,56 @@ function matchesWord(text: string, phrase: string): boolean {
   return new RegExp(`\\b${escapeRegExp(phrase.toLowerCase())}s?\\b`).test(text)
 }
 
+/** Every food word Hunt4Food knows: cuisine labels and keywords, plus dish words. */
+const FOOD_VOCABULARY = new Set<string>([
+  ...DISH_WORDS,
+  ...CUISINES.flatMap((cuisine) => [cuisine.label, ...cuisine.keywords]).flatMap((phrase) => phrase.toLowerCase().split(/[^a-z]+/)),
+].filter((word) => word.length >= 3))
+
+/** Edit distance with swaps counted as one ("chwoder" → "chowder"). */
+function editDistance(a: string, b: string): number {
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)])
+  for (let j = 1; j <= b.length; j++) d[0]![j] = j
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + cost)
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i]![j] = Math.min(d[i]![j]!, d[i - 2]![j - 2]! + 1)
+    }
+  }
+  return d[a.length]![b.length]!
+}
+
+/**
+ * Fix misspelled food words: "clam cowder" → "clam chowder", "lobstr roll" → "lobster roll".
+ * Only words of six letters or more, only to a known food word, and only when exactly one
+ * word is that close (so towns like "Waco" or "Plano" are never turned into "taco" or "plant").
+ */
+export function correctFoodSpelling(text: string): { text: string; fixes: Array<[string, string]> } {
+  const fixes: Array<[string, string]> = []
+  const out = text.replace(/[a-z]+/g, (word) => {
+    if (word.length < 6 || FOOD_VOCABULARY.has(word) || FILLER.has(word)) return word
+    const max = word.length >= 8 ? 2 : 1
+    let best: string[] = []
+    let bestDistance = max + 1
+    for (const known of FOOD_VOCABULARY) {
+      if (Math.abs(known.length - word.length) > max) continue
+      const distance = editDistance(word, known)
+      if (distance < bestDistance) {
+        best = [known]
+        bestDistance = distance
+      } else if (distance === bestDistance) best.push(known)
+    }
+    if (best.length !== 1 || bestDistance > max) return word
+    fixes.push([word, best[0]!])
+    return best[0]!
+  })
+  return { text: out, fixes }
+}
+
 /** Words that name food, so "healthy salmon Dallas TX" keeps "salmon" out of the city. */
 function isFoodWord(word: string): boolean {
+  if (FOOD_VOCABULARY.has(word) || FOOD_VOCABULARY.has(word.replace(/s$/, ''))) return true
   if (/^(?:healthy|healthier|clean|organic|grass|fed|vegan|vegetarian|gluten|halal|keto|paleo|smoothies?|juice|salads?|bowls?|steaks?|salmon|fish|seafood|tacos?|burgers?|pizza|sushi|bbq|brunch|breakfast|dinner|coffee|cafe)$/.test(word)) return true
   return CUISINES.some(
     (cuisine) =>
@@ -168,6 +217,10 @@ export function parseSearchQuery(raw: string): ParsedQuery {
       }
     }
   }
+
+  // "clam cowder" → "clam chowder" (after the place is taken out, so town names stay as typed).
+  const spelling = correctFoodSpelling(text)
+  text = spelling.text
 
   // "healthy food Coppell", "acai bowl plano", "Coppell": trailing words that are not food or filler.
   let placeGuess: string | null = null

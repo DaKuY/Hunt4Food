@@ -15,6 +15,8 @@ export type SourceRating = {
   url: string
   priceLevel?: PriceLevel | null
   priceLabel?: string | null
+  /** Google's typical spend per person (USD), for the average-entrée estimate. */
+  perPerson?: { start: number | null; end: number | null } | null
   loading?: boolean
   error?: string
 }
@@ -102,7 +104,7 @@ function emptyRatings(place: Restaurant, cityLabel: string): PlaceRatings {
 function withPrice(ratings: PlaceRatings): PlaceRatings {
   return {
     ...ratings,
-    price: mergePrice(ratings.google.priceLevel ?? null, ratings.yelp.priceLevel ?? null),
+    price: mergePrice(ratings.google.priceLevel ?? null, ratings.yelp.priceLevel ?? null, ratings.google.perPerson ?? null),
   }
 }
 
