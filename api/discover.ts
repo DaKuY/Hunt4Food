@@ -246,6 +246,11 @@ async function yelpSearch(
   })
 }
 
+export function discoverCacheControl(result: ProviderResult): string {
+  if (result.warnings.length || !result.places.length) return 'public, max-age=60, s-maxage=300'
+  return 'public, max-age=300, s-maxage=86400, stale-while-revalidate=86400'
+}
+
 export default {
   async fetch(request: Request): Promise<Response> {
     if (request.method !== 'GET') {
@@ -296,7 +301,10 @@ export default {
 
     return Response.json(result, {
       headers: {
-        'cache-control': 'private, max-age=600, stale-while-revalidate=1800',
+        // Shared for a day through Vercel's CDN: every member asking about the same area and
+        // phrases (coordinates arrive rounded to ~2 km) is answered without a new Google call.
+        // A partial answer (a provider failed) is only shared for 5 minutes.
+        'cache-control': discoverCacheControl(result),
       },
     })
   },

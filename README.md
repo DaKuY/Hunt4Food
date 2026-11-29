@@ -15,7 +15,7 @@ The big search box is the main way in. Type what you want in plain words, or tap
 
 **Healthy first, then the next best.** Real food leads: True Food Kitchen–style clean kitchens and clean-food evidence (grass-fed, beef tallow, no seed oils, wild-caught, organic), then salmon, steak, seafood, Japanese/sushi/poke and other Asian kitchens, Mediterranean and plant-forward spots. **Smoothie and juice shops rank last**: they only fill a list when there isn't enough food nearby (one per chain), unless you pick *Smoothies & bowls*. When fewer than ten turn up, the list is filled with clearly labeled **Next best** picks (whole-food-friendly kitchens). Pizza, burgers, wings, fried chicken, fast food, bars and dessert never appear.
 
-**Sources.** Google Places is the main source (`/api/discover`, server key `GOOGLE_PLACES_API_KEY`), with Yelp alongside; the ratings proxy adds Yelp searches plus OpenTable and TripAdvisor mentions (grass-fed, beef tallow, wild salmon) and reads reviews for evidence. Each Google query asks for 20 results (billed per request) with Google's editorial summary. Default healthy searches: "healthy restaurant", grass-fed steak, wild salmon, True Food Kitchen, sushi, beef tallow. **Find more** widens the search when the good options run out: about 15, then 20, then 25 miles, each round with fresh searches (Flower Child, steakhouse, poke; farm to table, Japanese, Mediterranean; Vietnamese, seafood, grass-fed burger) on Google, Yelp and the proxy. OpenStreetMap is used only when Google isn't connected or finds fewer than five places. Every card links to Google Maps, Yelp, OpenTable and TripAdvisor.
+**Sources.** Google Places is the main source (`/api/discover`, server key `GOOGLE_PLACES_API_KEY`), with Yelp alongside; the review helper (`/api/proxy`) adds Yelp searches plus OpenTable and TripAdvisor mentions (grass-fed, beef tallow, wild salmon) and reads reviews for evidence. Each Google query asks for 20 results (billed per request) with Google's editorial summary. Default healthy searches: "healthy restaurant", grass-fed steak, wild salmon, True Food Kitchen, sushi, beef tallow. **Find more** widens the search when the good options run out: about 15, then 20, then 25 miles, each round with fresh searches (Flower Child, steakhouse, poke; farm to table, Japanese, Mediterranean; Vietnamese, seafood, grass-fed burger) on Google, Yelp and the review helper. OpenStreetMap is used only when Google isn't connected or finds fewer than five places. Every card links to Google Maps, Yelp, OpenTable and TripAdvisor.
 
 **Maps.** Always Google. With `VITE_GOOGLE_MAPS_API_KEY` (or a browser Places key with Maps JavaScript API enabled): the interactive map with numbered pins, brass pins for next-best picks, tap a pin for directions. Free up to 10,000 map loads a month ([pricing](https://developers.google.com/maps/billing-and-pricing/pricing)). Without a key, or if Google refuses it, a keyless Google Maps embed shows the area (picker) or the #1 pick (results).
 
@@ -35,7 +35,7 @@ Google Places discovery with ratings and editorial summaries is the Text Search 
 2. **Food** — pick **Healthy** (green) for a live review hunt, up to 3 food types, and/or a keyword
 3. **Results** — top 10 from OpenStreetMap, with “why recommended,” **Google / Yelp / TripAdvisor ratings**, website/menu links. Healthy mode also mines Yelp, Google, TripAdvisor, and OpenTable snippets for grass-fed, avocado oil, smoothie shops, and healthy salmon/chicken.
 4. **My Taste** — mark Loved it / Not for me; profile stays in your browser (export/import JSON to move devices)
-5. **Settings** — Google Places API key override; Yelp/TripAdvisor proxy URL (required for those ratings)
+5. **Settings** — optional Google Places key override and a ratings check
 
 Access is through the andrewcamero.com lodge: you must be logged in (`ac_session`). Data from OpenStreetMap via Photon + Overpass.
 
@@ -49,14 +49,13 @@ Access is through the andrewcamero.com lodge: you must be logged in (`ac_session
 ### Ratings note
 
 - **Google**: Places Text Search via build-time secret or Settings override; hard daily/monthly caps; **cached until midnight UTC** (no repeat API calls same day)
-- **Yelp & TripAdvisor**: require a free [Google Apps Script proxy](scripts/ratings-proxy/README.md). Ratings are **cached per day** in your browser.
+- **Yelp & TripAdvisor**: from Hunt4Food's own server function `api/proxy.ts` (uses `YELP_API_KEY` and `GOOGLE_PLACES_API_KEY` from Vercel). It replaced the Google Apps Script proxy on 2026-11-29, so it deploys with every merge; nothing to redeploy by hand.
 
-### Yelp / TripAdvisor setup (one-time)
+### Caching (what costs API calls)
 
-1. Deploy `scripts/ratings-proxy/Code.gs` at [script.google.com](https://script.google.com) (see [README](scripts/ratings-proxy/README.md))
-2. Add GitHub environment secret **`VITE_RATINGS_PROXY_URL`** = your `/exec` URL, **or** paste the URL in the app’s **Settings** page
-3. Optional: add **`YELP_API_KEY`** in Apps Script properties for Yelp Fusion (recommended)
-4. After updating `Code.gs`, redeploy the web app (**Deploy → Manage deployments → Edit → New version**) so TripAdvisor fixes take effect
+- `/api/discover` and `/api/proxy` answers are **shared through Vercel's CDN for 24 hours** (`s-maxage=86400`). Coordinates are rounded to ~2 km, so every member searching the same area and phrases gets the cached answer without a new Google or Yelp call. Partial answers (a provider failed) are shared for 5 minutes only.
+- Each phone keeps results for **3 hours** (never past midnight UTC), then asks again and gets the shared answer, so lists don't feel stuck all day.
+- Google bills Text Search per request at the highest field tier asked for. Hunt4Food's field mask (ratings + editorial summary) is the Enterprise + Atmosphere SKU: 1,000 free requests a month, then $40 per 1,000. A fresh healthy search of a new area costs about 6 requests; repeats that day cost nothing.
 
 ## Lodge
 
@@ -113,7 +112,7 @@ Requires a running lodge (see above). Without a valid lodge session the UI never
 ## Limits (honest)
 
 - OpenStreetMap coverage varies by city; thin areas show a Google/Yelp fallback
-- Review **scores** from Yelp/TripAdvisor need the Apps Script proxy; Google uses Places API
+- Yelp scores need `YELP_API_KEY` in Vercel; TripAdvisor scores come from public search snippets (best effort)
 - Taste profiles are per-browser unless you export/import JSON
 - Be polite to public Overpass/Photon services — the app caches and throttles
 
