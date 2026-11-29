@@ -2,7 +2,15 @@ import { jsonpGet, ratingsProxyUrl } from './ratingsProxy'
 import { cacheTtlUntilEndOfUtcDay, readCache, utcDayKey, writeCache } from './storage'
 import { seedSourceRating } from './ratings'
 import { googlePriceLevel, yelpPriceLevel } from './priceRange'
-import { discoverHealthyCandidates, mergeProviderCandidates, type ProviderCandidate } from './providerDiscovery'
+import {
+  discoverHealthyCandidates,
+  discoverWider,
+  EXPAND_RADII_METERS,
+  FOCUS_DISCOVERY_TERMS,
+  HEALTHY_EXPAND_GROUPS,
+  mergeProviderCandidates,
+  type ProviderCandidate,
+} from './providerDiscovery'
 import { rankRestaurants } from './rank'
 import {
   assignHealthyLane,
@@ -20,6 +28,8 @@ import {
   matchesHealthyFocus,
   matchKnownChain,
   mergeSignals,
+  isJapaneseOrAsian,
+  isSmoothieShop,
 } from './healthySignals'
 import type {
   CitySelection,
@@ -241,6 +251,14 @@ function scoreHealthyPlace(
     }
   }
 
+  if (isJapaneseOrAsian(place) && !isSmoothieShop(place)) {
+    score += 10
+  }
+  // Smoothie and juice counters sink below every real meal unless Smoothies was asked for.
+  if (isSmoothieShop(place) && !opts.selectedCuisines.includes('smoothie')) {
+    score -= 30
+  }
+
   if (opts.selectedCuisines.includes('salmon') && signals.some((s) => s.id === 'salmon')) {
     score += 12
     reasons.push('Matches your Salmon pick')
@@ -305,9 +323,10 @@ export function pickHealthyLanes(
     })
 
   const laneCap = Math.max(1, Math.ceil(limit / 2))
-  // Plain "healthy" is mostly food (True Food Kitchen–style, salmon, steak); smoothie shops
-  // get about a third of the list unless Smoothies was picked.
-  const smoothieCap = focus.includes('smoothie') ? laneCap : Math.max(1, Math.round(limit * 0.3))
+  // Plain "healthy" is food: True Food Kitchen–style, salmon, grass-fed, steak, Japanese.
+  // Smoothie shops never take a slot from real food: they wait until every food option
+  // (and the next-best kitchens) is used, unless Smoothies was picked.
+  const smoothieCap = focus.includes('smoothie') ? laneCap : 0
   const capFor = (lane: string) => (lane === 'smoothie' ? smoothieCap : laneCap)
   const picked: RankedRestaurant[] = []
   const deferred: RankedRestaurant[] = []
@@ -330,13 +349,44 @@ export function pickHealthyLanes(
     laneCounts.set(lane, (laneCounts.get(lane) ?? 0) + 1)
     picked.push(place)
   }
-  // Leftover slots: other places past their lane's cap first, then more locations of a chain.
-  for (const place of [...deferred, ...repeats]) {
+  // Leftover slots: real food past its lane's cap first, then more locations of a chain,
+  // then next-best whole-food kitchens; extra smoothie shops only if the list is still short.
+  const isExtraSmoothie = (place: RankedRestaurant) => (place.lane ?? '') === 'smoothie' && !focus.includes('smoothie')
+  const extraSmoothies = [...deferred, ...repeats].filter(isExtraSmoothie)
+  const extraFood = [...deferred.filter((place) => !isExtraSmoothie(place)), ...repeats.filter((place) => !isExtraSmoothie(place))]
+  for (const place of extraFood) {
     if (picked.length >= limit) break
     picked.push(place)
   }
-  if (picked.length >= limit) return picked
-  return [...picked, ...nextBestPicks(ranked, limit - picked.length, new Set([...exclude, ...picked.map((p) => p.id)]), focus, prefs)]
+  if (picked.length < limit) {
+    const nextBest = nextBestPicks(
+      ranked,
+      limit - picked.length,
+      new Set([...exclude, ...picked.map((p) => p.id), ...extraSmoothies.map((p) => p.id)]),
+      focus,
+      prefs,
+    )
+    picked.push(...nextBest)
+  }
+  // Last resort: one location per smoothie chain, clean juice bars before sugary chains.
+  const sugary = (place: RankedRestaurant) => (matchKnownChain(place)?.sugary ? 1 : 0)
+  const smoothieChains = new Set<string>()
+  const smoothieRepeats: RankedRestaurant[] = []
+  for (const place of [...extraSmoothies].sort((a, b) => sugary(a) - sugary(b) || b.score - a.score)) {
+    if (picked.length >= limit) break
+    const chain = matchKnownChain(place)?.name
+    if (chain && (smoothieChains.has(chain) || chainsUsed.has(chain))) {
+      smoothieRepeats.push(place)
+      continue
+    }
+    if (chain) smoothieChains.add(chain)
+    picked.push(place)
+  }
+  for (const place of smoothieRepeats) {
+    if (picked.length >= limit) break
+    picked.push(place)
+  }
+  return picked
 }
 
 /**
@@ -419,6 +469,7 @@ export type HealthyPrefs = { avoid?: HealthyFocusId[]; quick?: boolean }
 
 async function fetchHealthyDiscover(
   city: CitySelection,
+  radiusMeters?: number,
 ): Promise<HealthyDiscoverResponse> {
   const proxy = ratingsProxyUrl()
   if (!proxy) return { places: [], snippets: [], error: 'Ratings proxy not configured' }
@@ -429,6 +480,7 @@ async function fetchHealthyDiscover(
       city: city.label,
       lat: String(city.center.lat),
       lon: String(city.center.lon),
+      ...(radiusMeters ? { radius: String(radiusMeters) } : {}),
     },
     DISCOVER_TIMEOUT_MS,
   )
@@ -621,6 +673,8 @@ export async function runHealthyHunt(opts: {
   keyword?: string
   taste: TasteProfile
   osmPlaces: Restaurant[]
+  /** Separate cache entry for a fallback run (e.g. 'osm' when OpenStreetMap was added). */
+  variant?: string
   /** Narrow the shown list; the cached pool stays complete so focus can change without a new hunt. */
   focus?: HealthyFocusId[]
   /** "no smoothies", "fast lunch": applied to the shown list like focus. */
@@ -637,7 +691,9 @@ export async function runHealthyHunt(opts: {
     opts.selectedCuisines,
     opts.dietary,
     // Focus changes which Google / Yelp searches run, so it is part of the cached hunt.
-    [opts.keyword, ...(opts.extraDiscoveryTerms ?? []), ...focus.map((f) => `focus:${f}`)].filter(Boolean).join(' | '),
+    [opts.keyword, ...(opts.extraDiscoveryTerms ?? []), ...focus.map((f) => `focus:${f}`), opts.variant && `variant:${opts.variant}`]
+      .filter(Boolean)
+      .join(' | '),
     opts.taste,
   )
   const cached = readCache<{ displayed: RankedRestaurant[]; pool: RankedRestaurant[] }>(key)
@@ -729,4 +785,47 @@ export async function runHealthyHunt(opts: {
     places: displayed,
   })
   return result
+}
+
+/**
+ * "Find more" when the healthy list has run thin: search again a little wider (about 15, then
+ * 20, then 25 miles) with fresh phrases on Google and Yelp, plus the review proxy's Yelp,
+ * OpenTable and TripAdvisor discovery at that radius. Places already ranked keep their
+ * review evidence; only new ones are scored. Returns the grown pool.
+ */
+export async function expandHealthyHunt(opts: {
+  city: CitySelection
+  pool: RankedRestaurant[]
+  round: number
+  selectedCuisines: CuisineId[]
+  dietary: DietaryId[]
+  keyword?: string
+  taste: TasteProfile
+  focus?: HealthyFocusId[]
+  signal?: AbortSignal
+}): Promise<{ pool: RankedRestaurant[]; added: number; radiusMeters: number }> {
+  const index = Math.max(0, Math.min(opts.round - 1, EXPAND_RADII_METERS.length - 1))
+  const radiusMeters = EXPAND_RADII_METERS[index]!
+  const focusTerms = (opts.focus ?? []).flatMap((focus) => FOCUS_DISCOVERY_TERMS[focus])
+  const groups = [
+    ...(focusTerms.length ? [focusTerms.slice(0, 3)] : []),
+    HEALTHY_EXPAND_GROUPS[index % HEALTHY_EXPAND_GROUPS.length]!,
+  ]
+  const [providers, discovered] = await Promise.all([
+    discoverWider(opts.city, groups, radiusMeters, opts.signal),
+    fetchHealthyDiscover(opts.city, radiusMeters).catch(() => ({ places: [], snippets: [] }) as HealthyDiscoverResponse),
+  ])
+  const known = new Set(opts.pool.map((place) => place.id))
+  let grown = mergeHealthyProviders(opts.pool, providers, opts.city.label)
+  grown = mergeDiscoverIntoPool(grown, discovered.places ?? [], opts.city.label)
+  const fresh = grown.filter((place) => !known.has(place.id))
+  if (!fresh.length) return { pool: opts.pool, added: 0, radiusMeters }
+  const dietary: DietaryId[] = Array.from(new Set([...opts.dietary, 'grass_fed', 'no_seed_oils']))
+  const ranked = rankHealthyPool(
+    fresh,
+    { center: opts.city.center, selectedCuisines: opts.selectedCuisines, dietary, keyword: opts.keyword, taste: opts.taste },
+    discovered.places ?? [],
+    discovered.snippets ?? [],
+  )
+  return { pool: [...opts.pool, ...ranked], added: ranked.length, radiusMeters }
 }

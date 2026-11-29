@@ -70,10 +70,12 @@ describe('healthyQualityTier', () => {
 })
 
 describe('Clean kitchens (the default kind of healthy)', () => {
-  it('includes clean kitchens and the organic juice bars without the sugar', () => {
+  it('includes clean kitchens; juice bars are their own focus', () => {
     expect(matchesHealthyFocus(place({ name: 'True Food Kitchen' }), [], 'clean')).toBe(true)
-    expect(matchesHealthyFocus(place({ name: 'Pure Green', cuisines: ['juice'] }), [], 'clean')).toBe(true)
-    expect(matchesHealthyFocus(place({ name: 'Clean Juice', cuisines: ['juice'] }), [], 'clean')).toBe(true)
+    expect(matchesHealthyFocus(place({ name: 'Pure Green', cuisines: ['juice'] }), [], 'clean')).toBe(false)
+    expect(matchesHealthyFocus(place({ name: 'Clean Juice', cuisines: ['juice'] }), [], 'clean')).toBe(false)
+    expect(matchesHealthyFocus(place({ name: 'Pure Green', cuisines: ['juice'] }), [], 'smoothie')).toBe(true)
+    expect(matchesHealthyFocus(place({ name: 'Sushi Zen', cuisines: ['sushi'] }), [], 'asian')).toBe(true)
   })
 
   it('leaves out sugary smoothie chains and plain restaurants', () => {

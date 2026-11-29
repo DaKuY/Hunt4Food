@@ -649,13 +649,14 @@ function fetchHealthyDiscover_(city, lat, lon, radiusRaw) {
       yelpSearchRequest_(yelpKey, 'grass-fed avocado oil', 'salad,newamerican,healthmarkets', lat, lon, radius),
     );
     tags.push('yelp_clean');
-    requests.push(yelpSearchRequest_(yelpKey, 'smoothie acai juice', 'juicebars,acaibowls', lat, lon, radius));
-    tags.push('yelp_smoothie');
+    // Japanese and Asian kitchens instead of smoothie shops (2026-11-29: smoothies rank low).
+    requests.push(yelpSearchRequest_(yelpKey, 'sushi sashimi poke', 'japanese,sushi,poke,vietnamese,thai,korean', lat, lon, radius));
+    tags.push('yelp_asian');
     requests.push(
       yelpSearchRequest_(
         yelpKey,
-        'healthy salmon grilled chicken breast',
-        'seafood,mediterranean,poke',
+        'wild salmon grass-fed steak beef tallow',
+        'seafood,steak,mediterranean,poke',
         lat,
         lon,
         radius,
@@ -664,11 +665,11 @@ function fetchHealthyDiscover_(city, lat, lon, radiusRaw) {
     tags.push('yelp_protein');
   }
 
-  requests.push(ddgRequest_('grass-fed OR "avocado oil" restaurant ' + city + ' site:opentable.com'));
+  requests.push(ddgRequest_('grass-fed OR "beef tallow" OR "wild salmon" OR "avocado oil" restaurant ' + city + ' site:opentable.com'));
   tags.push('ddg_opentable');
   requests.push(
     ddgRequest_(
-      'grass-fed OR "avocado oil" OR "pasture-raised" restaurant ' + city + ' site:tripadvisor.com',
+      'grass-fed OR "beef tallow" OR "avocado oil" OR "pasture-raised" restaurant ' + city + ' site:tripadvisor.com',
     ),
   );
   tags.push('ddg_tripadvisor');
@@ -679,7 +680,7 @@ function fetchHealthyDiscover_(city, lat, lon, radiusRaw) {
     requests.push(
       googleHealthySearchRequest_(
         googleKey,
-        'healthy restaurants grass-fed avocado oil smoothie salmon ' + city,
+        'healthy restaurants grass-fed beef tallow wild salmon steak sushi ' + city,
         lat,
         lon,
       ),
@@ -699,7 +700,7 @@ function fetchHealthyDiscover_(city, lat, lon, radiusRaw) {
     var tag = tags[i];
     var resp = responses[i];
     if (tag === 'yelp_clean') places = places.concat(parseYelpSearch_(resp, 'clean_cooking'));
-    else if (tag === 'yelp_smoothie') places = places.concat(parseYelpSearch_(resp, 'smoothie'));
+    else if (tag === 'yelp_asian') places = places.concat(parseYelpSearch_(resp, 'protein'));
     else if (tag === 'yelp_protein') places = places.concat(parseYelpSearch_(resp, 'protein'));
     else if (tag === 'google') places = places.concat(parseGoogleHealthy_(resp));
     else if (tag === 'ddg_opentable') snippets = snippets.concat(parseKeywordSnippets_(resp.getContentText(), 'opentable'));

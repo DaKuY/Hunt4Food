@@ -19,6 +19,8 @@ export type ProviderCandidate = {
   price?: string | null
   priceLevel?: string | number | null
   url?: string | null
+  summary?: string
+  servesVegetarianFood?: boolean
   matchedTerm: string
 }
 
@@ -109,10 +111,11 @@ export function buildDiscoveryTerms(
   const trimmedKeyword = keyword?.trim()
   if (trimmedKeyword) terms.push(trimmedKeyword)
 
-  for (const id of selectedCuisines) {
-    if (id === 'healthy') continue
-    terms.push(cuisineById(id).label)
-  }
+  const cuisines = selectedCuisines.filter((id) => id !== 'healthy')
+  for (const id of cuisines) terms.push(cuisineById(id).label)
+  // Healthy first, then the next best: also ask Google for the healthy version of the
+  // first cuisine ("healthy Mexican"), so clean kitchens are in the pool to rank.
+  if (cuisines.length) terms.push(`healthy ${cuisineById(cuisines[0]!).label.toLowerCase()}`)
 
   return terms
     .map((term) => term.trim())
@@ -160,18 +163,21 @@ export function lunchSpecialTerms(selectedCuisines: CuisineId[]): string[] {
  * at most 3 terms per call.
  */
 export const HEALTHY_DISCOVERY_TERM_GROUPS: string[][] = [
-  // Clean brands OpenStreetMap often lacks (Pure Green in Coppell isn't mapped); sugary smoothie chains usually are.
-  ['True Food Kitchen', 'Pure Green', 'Flower Child'],
-  ['grass fed steak', 'wild salmon', 'healthy bowls'],
+  // Google Places is the whole pool now, so one broad healthy net plus the clean dishes,
+  // then the clean brands people mean (True Food Kitchen, Pure Green, Flower Child).
+  ['healthy restaurant', 'grass fed steak', 'wild salmon'],
+  // The brand people mean most, Japanese, and the cleanest cooking fat. No smoothie shops.
+  ['True Food Kitchen', 'sushi', 'beef tallow'],
 ]
 
 /** What each kind of healthy means as a Google / Yelp search phrase. */
 export const FOCUS_DISCOVERY_TERMS: Record<HealthyFocusId, string[]> = {
   smoothie: ['smoothie bowl', 'acai bowl', 'juice bar'],
+  asian: ['sushi', 'japanese restaurant', 'vietnamese restaurant'],
   seafood: ['grilled salmon', 'poke bowl', 'wild caught salmon'],
   steak: ['grass fed steak', 'grass fed burger', 'steakhouse'],
   plant: ['salad bowl', 'vegan restaurant', 'organic salad'],
-  clean: ['organic restaurant', 'farm to table', 'seed oil free restaurant'],
+  clean: ['farm to table', 'seed oil free restaurant', 'beef tallow'],
 }
 
 /**
@@ -193,7 +199,7 @@ export function healthyDiscoveryGroups(
     (term, index, all) => all.findIndex((other) => other.toLowerCase() === term.toLowerCase()) === index,
   )
   if (!unique.length) return HEALTHY_DISCOVERY_TERM_GROUPS
-  return [unique.slice(0, 3), HEALTHY_DISCOVERY_TERM_GROUPS[0]!]
+  return [unique.slice(0, 3), HEALTHY_DISCOVERY_TERM_GROUPS[1]!]
 }
 
 export async function discoverHealthyCandidates(
@@ -215,6 +221,7 @@ async function fetchProviderCandidates(
   city: CitySelection,
   terms: string[],
   signal?: AbortSignal,
+  radiusMeters?: number,
 ): Promise<ProviderCandidate[]> {
   if (!terms.length) return []
 
@@ -226,6 +233,7 @@ async function fetchProviderCandidates(
     city.center.lat.toFixed(2),
     city.center.lon.toFixed(2),
     terms.map((term) => term.toLowerCase()).sort().join('|'),
+    radiusMeters ? `r${radiusMeters}` : '',
   ].join(':')
   const cached = readCache<{ places: ProviderCandidate[]; sources: ProviderSources }>(cacheKey)
   if (cached?.places?.length) {
@@ -239,6 +247,7 @@ async function fetchProviderCandidates(
     city: city.label,
     terms: terms.join('|'),
   })
+  if (radiusMeters) params.set('radius', String(radiusMeters))
   const response = await fetch(`/api/discover?${params}`, {
     headers: { accept: 'application/json' },
     signal,
@@ -251,6 +260,31 @@ async function fetchProviderCandidates(
   lastSources = sources
   if (places.length) writeCache(cacheKey, { places, sources }, cacheTtlUntilEndOfUtcDay())
   return places
+}
+
+/** "Find more": each round searches a little wider (≈15, 20, 25 miles). */
+export const EXPAND_RADII_METERS = [24_000, 32_000, 40_000]
+
+/** Fresh healthy searches for each widening round, after the defaults were used up. */
+export const HEALTHY_EXPAND_GROUPS: string[][] = [
+  ['Flower Child', 'steakhouse', 'poke bowl'],
+  ['farm to table', 'japanese restaurant', 'mediterranean grill'],
+  ['vietnamese restaurant', 'seafood restaurant', 'grass fed burger'],
+]
+
+/** Google + Yelp again, wider, with the given phrases (a Find-more round). */
+export async function discoverWider(
+  city: CitySelection,
+  groups: string[][],
+  radiusMeters: number,
+  signal?: AbortSignal,
+): Promise<ProviderCandidate[]> {
+  const batches = await Promise.all(
+    groups.filter((terms) => terms.length).map((terms) =>
+      fetchProviderCandidates(city, terms.slice(0, 3), signal, radiusMeters).catch(() => [] as ProviderCandidate[]),
+    ),
+  )
+  return batches.flat()
 }
 
 export function mergeProviderCandidates(
@@ -285,6 +319,8 @@ export function mergeProviderCandidates(
         existing.providerReviewCount = candidate.reviewCount ?? undefined
       }
       existing.address ||= candidate.address
+      existing.description ||= candidate.summary
+      if (candidate.servesVegetarianFood) existing.vegetarian ||= 'yes'
       existing.website ||= candidate.website
       existing.phone ||= candidate.phone
       if (candidate.source === 'yelp') existing.yelpId ||= candidate.id
@@ -307,6 +343,8 @@ export function mergeProviderCandidates(
       website: candidate.website,
       phone: candidate.phone,
       yelpId: candidate.source === 'yelp' ? candidate.id : undefined,
+      description: candidate.summary,
+      vegetarian: candidate.servesVegetarianFood ? 'yes' : undefined,
     }
     seedCandidateRating(place, cityLabel, candidate)
     pool.push(place)

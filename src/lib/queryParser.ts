@@ -76,6 +76,7 @@ const FOCUS_RULES: Array<{ id: HealthyFocusId; pattern: RegExp }> = [
   { id: 'smoothie', pattern: /\bsmoothies?\b|\bjuice\b|\bacai\b|açaí/ },
   { id: 'steak', pattern: /\bsteaks?\b|steakhouse/ },
   { id: 'seafood', pattern: /\bsalmon\b|seafood|\bfish\b|\bsushi\b|\bpoke\b/ },
+  { id: 'asian', pattern: /\bjapanese\b|\bsushi\b|\bsashimi\b|\basian\b|\bvietnamese\b|\bpho\b|\bthai\b|\bkorean\b/ },
   { id: 'plant', pattern: /\bvegan\b|\bvegetarian\b|\bsalads?\b|plant[-\s]?based/ },
   { id: 'clean', pattern: /\borganic\b|clean (?:eating|food|kitchen)|farm[-\s]?to[-\s]?table/ },
 ]
@@ -299,6 +300,7 @@ export function describeParsedQuery(parsed: ParsedQuery, cuisineLabel: (id: Cuis
     seafood: 'salmon & seafood',
     smoothie: 'smoothies & bowls',
     steak: 'steak',
+    asian: 'Japanese & Asian',
     plant: 'plant-forward',
     clean: 'clean kitchens',
   }
@@ -315,7 +317,7 @@ export function describeParsedQuery(parsed: ParsedQuery, cuisineLabel: (id: Cuis
   }
   if (parsed.maxMiles) parts.push(`within ${parsed.maxMiles} mi`)
   if (parsed.priceLevels.length) parts.push(parsed.priceLevels.map((l) => '$'.repeat(l)).join('/'))
-  const AVOID_LABELS: Record<HealthyFocusId, string> = { smoothie: 'smoothies', steak: 'steakhouses', seafood: 'seafood', plant: 'salad spots', clean: '' }
+  const AVOID_LABELS: Record<HealthyFocusId, string> = { smoothie: 'smoothies', steak: 'steakhouses', seafood: 'seafood', asian: 'Asian', plant: 'salad spots', clean: '' }
   for (const id of parsed.healthyAvoid ?? []) parts.push(`no ${AVOID_LABELS[id]}`)
   if (parsed.lunchSpecial) parts.push('lunch special')
   else if (parsed.lunch) parts.push('open for lunch')

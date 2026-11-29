@@ -15,6 +15,9 @@ type ProviderCandidate = {
   price?: string | null
   priceLevel?: string | number | null
   url?: string | null
+  /** Google's editorial summary ("Organic, plant-forward bowls…"): healthy evidence. */
+  summary?: string
+  servesVegetarianFood?: boolean
   matchedTerm: string
 }
 
@@ -25,8 +28,19 @@ type ProviderResult = {
 }
 
 const MAX_TERMS = 3
-const RESULTS_PER_TERM = 8
+// Google bills Text Search per request, not per result: ask for the maximum (20).
+export const GOOGLE_RESULTS_PER_TERM = 20
+const YELP_RESULTS_PER_TERM = 8
 const RADIUS_METERS = 16_000
+/** Yelp's maximum search radius; Google's location bias allows up to 50 km. */
+const MAX_RADIUS_METERS = 40_000
+
+/** ?radius= in metres, for "Find more" widening the search. Defaults to ~10 miles. */
+export function searchRadius(raw: string | null): number {
+  const value = Number(raw)
+  if (!Number.isFinite(value) || value <= 0) return RADIUS_METERS
+  return Math.round(Math.min(MAX_RADIUS_METERS, Math.max(2_000, value)))
+}
 
 function cleanTerms(url: URL): string[] {
   return (url.searchParams.get('terms') ?? '')
@@ -75,12 +89,30 @@ function dedupe(places: ProviderCandidate[]): ProviderCandidate[] {
   return out
 }
 
+export const GOOGLE_FIELD_MASK = [
+  'places.id',
+  'places.displayName',
+  'places.formattedAddress',
+  'places.location',
+  'places.types',
+  'places.primaryType',
+  'places.rating',
+  'places.userRatingCount',
+  'places.googleMapsUri',
+  'places.websiteUri',
+  'places.nationalPhoneNumber',
+  'places.priceLevel',
+  'places.editorialSummary',
+  'places.servesVegetarianFood',
+].join(',')
+
 async function googleSearch(
   apiKey: string,
   term: string,
   city: string,
   lat: number,
   lon: number,
+  radius = RADIUS_METERS,
 ): Promise<ProviderCandidate[]> {
   const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
@@ -88,16 +120,18 @@ async function googleSearch(
       'content-type': 'application/json',
       'X-Goog-Api-Key': apiKey,
       'X-Goog-FieldMask':
-        'places.id,places.displayName,places.formattedAddress,places.location,places.types,places.rating,places.userRatingCount,places.googleMapsUri,places.websiteUri,places.nationalPhoneNumber,places.priceLevel',
+        // editorialSummary + servesVegetarianFood make this the Text Search "Enterprise + Atmosphere"
+        // SKU (1,000 free requests a month, like the Enterprise SKU the rating already needed).
+        GOOGLE_FIELD_MASK,
       referer: 'https://hunt4food.andrewcamero.com/',
     },
     body: JSON.stringify({
       textQuery: `${searchPhrase(term)} near ${city}`,
-      maxResultCount: RESULTS_PER_TERM,
+      maxResultCount: GOOGLE_RESULTS_PER_TERM,
       locationBias: {
         circle: {
           center: { latitude: lat, longitude: lon },
-          radius: RADIUS_METERS,
+          radius,
         },
       },
     }),
@@ -112,6 +146,9 @@ async function googleSearch(
       formattedAddress?: string
       location?: { latitude?: number; longitude?: number }
       types?: string[]
+      primaryType?: string
+      editorialSummary?: { text?: string }
+      servesVegetarianFood?: boolean
       rating?: number
       userRatingCount?: number
       googleMapsUri?: string
@@ -135,11 +172,13 @@ async function googleSearch(
       address: place.formattedAddress,
       website: place.websiteUri,
       phone: place.nationalPhoneNumber,
-      categories: place.types ?? [],
+      categories: Array.from(new Set([place.primaryType, ...(place.types ?? [])].filter((t): t is string => Boolean(t)))),
       rating: place.rating ?? null,
       reviewCount: place.userRatingCount ?? null,
       priceLevel: place.priceLevel ?? null,
       url: place.googleMapsUri ?? null,
+      summary: place.editorialSummary?.text?.trim().slice(0, 400) || undefined,
+      servesVegetarianFood: place.servesVegetarianFood ?? undefined,
       matchedTerm: term,
     }]
   })
@@ -150,6 +189,7 @@ async function yelpSearch(
   term: string,
   lat: number,
   lon: number,
+  radius = RADIUS_METERS,
 ): Promise<ProviderCandidate[]> {
   const url = new URL('https://api.yelp.com/v3/businesses/search')
   url.searchParams.set('term', searchPhrase(term))
@@ -157,8 +197,8 @@ async function yelpSearch(
   url.searchParams.set('categories', 'restaurants,food')
   url.searchParams.set('latitude', String(lat))
   url.searchParams.set('longitude', String(lon))
-  url.searchParams.set('radius', String(RADIUS_METERS))
-  url.searchParams.set('limit', String(RESULTS_PER_TERM))
+  url.searchParams.set('radius', String(radius))
+  url.searchParams.set('limit', String(YELP_RESULTS_PER_TERM))
   url.searchParams.set('sort_by', 'best_match')
 
   const response = await fetch(url, {
@@ -217,6 +257,7 @@ export default {
     const lon = finiteCoordinate(url.searchParams.get('lon'), -180, 180)
     const city = (url.searchParams.get('city') ?? '').trim().slice(0, 100)
     const terms = cleanTerms(url)
+    const radius = searchRadius(url.searchParams.get('radius'))
 
     if (lat == null || lon == null || !city || terms.length === 0) {
       return Response.json({ error: 'Missing or invalid discovery parameters' }, { status: 400 })
@@ -230,7 +271,7 @@ export default {
     for (const term of terms) {
       if (googleKey) {
         tasks.push(
-          googleSearch(googleKey, term, city, lat, lon).catch((error) => {
+          googleSearch(googleKey, term, city, lat, lon, radius).catch((error) => {
             warnings.push(error instanceof Error ? error.message : 'Google discovery failed')
             return []
           }),
@@ -238,7 +279,7 @@ export default {
       }
       if (yelpKey) {
         tasks.push(
-          yelpSearch(yelpKey, term, lat, lon).catch((error) => {
+          yelpSearch(yelpKey, term, lat, lon, radius).catch((error) => {
             warnings.push(error instanceof Error ? error.message : 'Yelp discovery failed')
             return []
           }),

@@ -36,13 +36,22 @@ describe('healthy brands are not treated as fast food', () => {
 })
 
 describe('healthy ranking', () => {
-  it('puts clean brands (True Food Kitchen, Pure Green) in the top tier, sugary smoothie chains lower', () => {
-    for (const name of ['True Food Kitchen', 'Pure Green', 'Clean Juice', 'Nekter Juice Bar']) {
+  it('puts clean kitchens in the top tier and every smoothie / juice shop in the last tier', () => {
+    for (const name of ['True Food Kitchen', 'Flower Child', 'Sweetgreen']) {
       expect(healthyQualityTier(place({ name }), [])).toBe(0)
     }
-    for (const name of ['Tropical Smoothie Cafe', 'Smoothie King', 'Jamba']) {
+    // A drink, not a meal (2026-11-29): clean juice bars rank with the sugary chains.
+    for (const name of ['Pure Green', 'Clean Juice', 'Nekter Juice Bar', 'Tropical Smoothie Cafe', 'Smoothie King', 'Jamba']) {
       expect(healthyQualityTier(place({ name }), [])).toBe(2)
     }
+    expect(healthyQualityTier(place({ name: 'Organic Juice Co', cuisines: ['juice'] }), [{ id: 'organic', label: 'Organic', source: 'listing' }])).toBe(2)
+  })
+
+  it('counts Japanese and Asian kitchens and beef tallow as whole food', () => {
+    for (const cuisines of [['japanese'], ['sushi'], ['vietnamese'], ['thai'], ['asian']]) {
+      expect(healthyQualityTier(place({ name: 'Kitchen', cuisines }), [])).toBe(1)
+    }
+    expect(healthyQualityTier(place({ name: 'Tallow & Co' }), [{ id: 'tallow', label: 'Tallow or lard', source: 'listing' }])).toBe(0)
   })
 
   it('treats steak as a whole-food protein, but not cheesesteak', () => {
@@ -79,11 +88,12 @@ describe('healthy ranking', () => {
     ]
     const top = pickHealthyLanes(pool, 6).map((p) => p.id)
     expect(top.filter((id) => id.startsWith('ts')).length).toBeLessThanOrEqual(1)
-    expect(top).toEqual(expect.arrayContaining(['tf', 'pg', 'st', 'sal']))
+    // Real meals lead even when smoothie shops score higher on ratings.
+    expect(top.slice(0, 3)).toEqual(expect.arrayContaining(['tf', 'st', 'sal']))
     expect(top).not.toContain('bar')
-    expect(top).not.toContain('sk') // smoothie lane is capped; sugary chains come last
-    // Clean juice bars lead the sugar-forward chains.
-    expect(top.indexOf('pg')).toBeLessThan(top.includes('ts1') ? top.indexOf('ts1') : Infinity)
+    // At most one smoothie shop before the list runs out of food.
+    const smoothieIds = ['ts1', 'ts2', 'ts3', 'sk', 'pg', 'nk']
+    expect(top.slice(0, 4).filter((id) => smoothieIds.includes(id)).length).toBeLessThanOrEqual(1)
   })
 
   it('still returns every place when asked for the full list', () => {
