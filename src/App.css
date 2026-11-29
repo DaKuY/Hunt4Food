@@ -794,48 +794,11 @@ main {
   background: color-mix(in srgb, var(--porcelain) 65%, transparent);
 }
 
-.ratings-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  margin: 0.5rem 0 0.65rem;
-}
 
-.rating-pill {
-  display: inline-flex;
-  flex-direction: column;
-  gap: 0.1rem;
-  padding: 0.35rem 0.65rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--porcelain) 70%, transparent);
-  text-decoration: none;
-  min-width: 4.5rem;
-}
 
-.rating-pill:hover {
-  border-color: var(--accent);
-}
 
-.rating-pill--empty .rating-value {
-  color: var(--muted);
-  font-size: 0.85rem;
-}
 
-.rating-source {
-  font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-  font-weight: 700;
-}
 
-.rating-value {
-  font-family: var(--font-display);
-  font-weight: 600;
-  color: var(--accent);
-  font-size: 0.95rem;
-}
 
 .muted.small {
   font-size: 0.85rem;

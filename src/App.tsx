@@ -71,9 +71,6 @@ import {
 import type { CitySelection, CuisineId, DietaryId, HealthyFocusId, MapBounds, RankedRestaurant, Restaurant, TasteProfile } from './lib/types'
 import { AskBar } from './components/AskBar'
 import { CuisineStep } from './components/CuisineStep'
-import { ResultsStep } from './components/ResultsStep'
-import { SettingsPage } from './components/SettingsPage'
-import { TastePage } from './components/TastePage'
 import { BrandMark, brandAriaLabel } from './components/BrandMark'
 import { leaveToLodge, LODGE_HOME } from './lib/lodgeHome'
 import './App.css'
@@ -81,6 +78,18 @@ import './App.css'
 const CityStep = lazy(() =>
   import('./components/CityStep').then((m) => ({ default: m.CityStep })),
 )
+// Loaded on demand so the first screen needs less code. Results are fetched while the phone is
+// idle on the first screen, so they are ready by the time a search finishes.
+const loadResults = () => import('./components/ResultsStep')
+const ResultsStep = lazy(() => loadResults().then((m) => ({ default: m.ResultsStep })))
+const SettingsPage = lazy(() => import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+const TastePage = lazy(() => import('./components/TastePage').then((m) => ({ default: m.TastePage })))
+if (typeof window !== 'undefined') {
+  const idle = (window as Window & { requestIdleCallback?: (cb: () => void) => void }).requestIdleCallback
+  const warm = () => void loadResults().catch(() => {})
+  if (idle) idle(warm)
+  else window.setTimeout(warm, 1500)
+}
 
 type LunchFilter = 'special' | 'open' | null
 
@@ -339,11 +348,12 @@ function SearchFlow() {
 
   const healthyMode = cuisines.includes('healthy')
   const places = displayPlaces
-  const { ratingsMap, ratingsLoading } = usePlaceRatings(
+  const { ratingsMap } = usePlaceRatings(
     places,
     city?.label ?? '',
     step === 'results' && places.length > 0,
-    { skipGoogle: healthyMode },
+    // Price and search-time ratings only; no rating lookups per place.
+    { offline: true },
   )
   const { seedOilMap, seedOilLoading } = usePlaceSeedOil(
     places,
@@ -1212,6 +1222,7 @@ function SearchFlow() {
         />
       )}
       {step === 'results' && city && (
+        <Suspense fallback={<p className="muted">Loading results…</p>}>
         <ResultsStep
           places={shownPlaces}
           seedOilRequired={requireNoSeedOils}
@@ -1245,7 +1256,6 @@ function SearchFlow() {
           priceLevels={priceLevels}
           onPriceLevelsChange={setPriceLevels}
           ratingsMap={ratingsMap}
-          ratingsLoading={ratingsLoading}
           seedOilMap={seedOilMap}
           seedOilLoading={seedOilLoading}
           dishesMap={dishesMap}
@@ -1318,6 +1328,7 @@ function SearchFlow() {
           onNewSearch={startNewCitySearch}
           scrollToResultsKey={scrollToResultsKey}
         />
+        </Suspense>
       )}
     </>
   )
@@ -1463,6 +1474,7 @@ function Shell() {
         </a>
       </header>
       <main>
+        <Suspense fallback={<p className="muted">Loading…</p>}>
         <Routes>
           <Route path="/" element={<SearchRoute />} />
           <Route path="/search" element={<Navigate to="/" replace />} />
@@ -1471,6 +1483,7 @@ function Shell() {
           <Route path="/shortlist" element={<ShortlistView />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </main>
       <footer className="site-footer">
         <p>
