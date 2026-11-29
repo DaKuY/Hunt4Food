@@ -71,12 +71,36 @@ function markAuthFailed() {
 const CALLBACK = '__hunt4foodGoogleMapsReady'
 const LOAD_TIMEOUT_MS = 10_000
 
-/** Loads the Maps JavaScript API once; rejects (so callers fall back) on a missing key or failure. */
-export function loadGoogleMaps(): Promise<GoogleMapsLibs> {
-  if (authFailed) return Promise.reject(new Error('Google Maps key was refused'))
+/**
+ * Each interactive map is one billed "map load". Ask the server's monthly counter first
+ * (api/proxy?source=mapsBudget); past the free cap, or if it can't be asked, say no so the
+ * map shows the free keyless Google embed instead.
+ */
+async function reserveMapLoad(): Promise<boolean> {
+  try {
+    const response = await fetch('/api/proxy?source=mapsBudget', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(4_000),
+    })
+    if (!response.ok) return false
+    return ((await response.json()) as { allowed?: boolean }).allowed === true
+  } catch {
+    return false
+  }
+}
+
+/** Loads the Maps JavaScript API once per page and counts each map against the free monthly cap. */
+export async function loadGoogleMaps(): Promise<GoogleMapsLibs> {
+  if (authFailed) throw new Error('Google Maps key was refused')
+  if (!googleMapsKey()) throw new Error('No Google Maps key')
+  if (!(await reserveMapLoad())) throw new Error('Google Maps paused to stay within the free allowance')
+  return loadScript()
+}
+
+function loadScript(): Promise<GoogleMapsLibs> {
   if (loading) return loading
   const key = googleMapsKey()
-  if (!key) return Promise.reject(new Error('No Google Maps key'))
 
   loading = new Promise<void>((resolve, reject) => {
     const w = window as unknown as Record<string, unknown>

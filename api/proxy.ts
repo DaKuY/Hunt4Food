@@ -11,6 +11,8 @@
  * for a day: the second phone to look up the same place or area costs no API call.
  */
 
+import { googleBudgetStatus, takeGoogleBudget } from '../server/googleBudget.js'
+
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 const FETCH_TIMEOUT_MS = 6_000
@@ -218,7 +220,8 @@ async function tripadvisorRating(name: string, city: string): Promise<Json> {
 async function googleRating(name: string, city: string, lat: number, lon: number): Promise<Json> {
   const fallback = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} ${city}`)}`
   const key = process.env.GOOGLE_PLACES_API_KEY || ''
-  if (key) {
+  // Counted against the free monthly cap first; past it (or uncounted) only free search snippets are used.
+  if (key && (await takeGoogleBudget('textSearchEnterprise')).allowed) {
     const body: Json = { textQuery: `${name} ${city}`.trim(), maxResultCount: 1 }
     if (Number.isFinite(lat) && Number.isFinite(lon)) body.locationBias = { circle: { center: { latitude: lat, longitude: lon }, radius: 500 } }
     const data = await getJson('https://places.googleapis.com/v1/places:searchText', {
@@ -351,6 +354,13 @@ export async function proxyAnswer(params: URLSearchParams): Promise<Json> {
       return healthyDiscover(city, lat, lon, params.get('radius') ?? '')
     case 'healthyReviews':
       return healthyReviews(params.get('ids') ?? '', city, params.get('names') ?? '')
+    case 'mapsBudget': {
+      // One interactive Google map load; the app shows the free keyless embed when this says no.
+      const decision = await takeGoogleBudget('dynamicMaps')
+      return { allowed: decision.allowed, reason: decision.reason ?? null }
+    }
+    case 'budgetStatus':
+      return googleBudgetStatus()
     default:
       return { error: 'Unknown source. Use yelp, tripadvisor, google, healthyDiscover, or healthyReviews.' }
   }
@@ -365,6 +375,9 @@ export default {
     } catch (error) {
       body = { error: error instanceof Error ? error.message : 'Lookup failed', rating: null, reviewCount: null, url: null }
     }
-    return Response.json(body, { headers: { 'cache-control': body.error ? 'no-store' : SHARED_CACHE } })
+    // Budget answers are per call and must never be served from the shared cache.
+    const source = new URL(request.url).searchParams.get('source') ?? ''
+    const perCall = source === 'mapsBudget' || source === 'budgetStatus'
+    return Response.json(body, { headers: { 'cache-control': body.error || perCall ? 'no-store' : SHARED_CACHE } })
   },
 }
