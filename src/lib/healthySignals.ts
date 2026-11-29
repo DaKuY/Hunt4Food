@@ -217,6 +217,44 @@ export function isSmoothieShop(place: Restaurant): boolean {
 /** Treats and drinks that are never a healthy pick on their own. */
 const INDULGENT_ONLY = /\b(ice_cream|ice cream|frozen_yogurt|frozen yogurt|donut|donuts|doughnut|doughnuts|dessert|desserts|cake|cakes|cupcake|bakery|pastry|patisserie|candy|chocolate|bubble_tea|bubble tea|boba|coffee_shop|coffee|cookies?|creamery|gelato)\b/
 
+/**
+ * Pizza, burgers, wings, fried chicken, BBQ, hot dogs, pubs and donuts: never a healthy pick on
+ * category alone (a vegetarian or "salad" tag on a pizzeria doesn't make it one). Real clean-food
+ * evidence (a grass-fed burger place) still counts.
+ */
+const JUNK_FOOD = /\b(pizza|pizzeria|pizza_restaurant|italian_pizza|burgers?|hamburger|hamburger_restaurant|fried[_ ]chicken|chicken[_ ]wings?|wings|hot[_ ]?dogs?|barbecue|barbecue_restaurant|bbq|sports[_ ]bar|pub|tavern|brewery|beer|donuts?|doughnuts?|donut_shop)\b/
+
+export function isJunkFood(place: Restaurant): boolean {
+  return JUNK_FOOD.test(categoryBlob(place))
+}
+
+/**
+ * One entry per restaurant brand: "Salata", "Salata - Coppell" and "CAVA (Legacy West)" are the
+ * same brand as their other branches. Known healthy chains use the chain name.
+ */
+export function brandKey(place: Restaurant): string {
+  const chain = matchKnownChain(place)
+  if (chain) return `chain:${chain.name}`
+  const base = place.name.split(/\s+[-–|@]\s+|\s+\(/)[0] ?? place.name
+  return `name:${normalizeName(base)}`
+}
+
+/**
+ * Keeps only one branch of each brand: the nearest when distances are known, otherwise the first
+ * (best-ranked). Order is otherwise unchanged.
+ */
+export function uniqueBrands<T extends Restaurant & { distanceKm?: number }>(places: T[]): T[] {
+  const best = new Map<string, T>()
+  for (const place of places) {
+    const key = brandKey(place)
+    const current = best.get(key)
+    if (!current) best.set(key, place)
+    else if (place.distanceKm != null && current.distanceKm != null && place.distanceKm < current.distanceKm) best.set(key, place)
+  }
+  const keep = new Set(best.values())
+  return places.filter((place) => keep.has(place))
+}
+
 export function isQualityWholeFoodFallback(place: Restaurant, signals: HealthySignal[]): boolean {
   if (isKnownQualityFallback(place)) return true
   const ids = new Set(signals.map((signal) => signal.id))
@@ -257,7 +295,7 @@ export const SMOOTHIE_TIER = 2
 export function healthyQualityTier(place: Restaurant, signals: HealthySignal[]): number {
   if (isSmoothieShop(place)) return SMOOTHIE_TIER
   if (matchKnownChain(place) || hasPrimaryHealthyEvidence(signals)) return 0
-  if (isIndulgentOnly(place)) return HEALTHY_EXCLUDED_TIER
+  if (isIndulgentOnly(place) || isJunkFood(place)) return HEALTHY_EXCLUDED_TIER
   if (isQualityWholeFoodFallback(place, signals) || isPlantForward(place)) return 1
   if (isSmoothieOrJuice(place, signals)) return SMOOTHIE_TIER
   return HEALTHY_EXCLUDED_TIER
