@@ -24,7 +24,12 @@ export function usePlaceRatings(
   places: RankedRestaurant[],
   cityLabel: string,
   enabled: boolean,
-  opts?: { skipGoogle?: boolean },
+  /**
+   * offline: only what the search already returned (rating + price seeded into the cache by
+   * discovery). No per-place lookups: the cards no longer show rating boxes (2026-11-29), and
+   * this keeps results fast and off Google's rating-lookup allowance.
+   */
+  opts?: { skipGoogle?: boolean; offline?: boolean },
 ) {
   const [map, setMap] = useState<Record<string, PlaceRatings>>(() =>
     enabled ? seedFromCache(places, cityLabel) : {},
@@ -39,6 +44,7 @@ export function usePlaceRatings(
     const list = placesRef.current
     const ctrl = new AbortController()
     setMap(seedFromCache(list, cityLabel))
+    if (opts?.offline) return
     setLoading(true)
 
     // Rating responses arrive one by one; each state update re-renders and
@@ -104,7 +110,7 @@ export function usePlaceRatings(
       window.clearTimeout(flushTimer)
       setLoading(false)
     }
-  }, [placeIds, cityLabel, enabled, opts?.skipGoogle])
+  }, [placeIds, cityLabel, enabled, opts?.skipGoogle, opts?.offline])
 
   return { ratingsMap: map, ratingsLoading: loading }
 }

@@ -3,10 +3,8 @@ import {
   cityCuisineFallbackLinks,
   googleMapsUrl,
   menuOrWebsiteUrl,
-  openTableUrl,
   safeExternalUrl,
   tripadvisorUrl,
-  yelpUrl,
 } from '../lib/links'
 import { HEALTHY_FOCUS_OPTIONS, signalSourceLabel } from '../lib/healthySignals'
 import type { PriceLevel } from '../lib/priceRange'
@@ -20,7 +18,6 @@ import type { HealthyPrefs } from '../lib/healthySearch'
 import type { ProviderSources } from '../lib/providerDiscovery'
 import { proxyUnavailable } from '../lib/ratingsProxy'
 import type { HealthyFocusId, RankedRestaurant } from '../lib/types'
-import { RatingsRow } from './RatingsRow'
 
 const ResultsMap = lazy(() =>
   import('./ResultsMap').then((m) => ({ default: m.ResultsMap })),
@@ -59,7 +56,6 @@ type Props = {
   priceLevels: PriceLevel[]
   onPriceLevelsChange: (levels: PriceLevel[]) => void
   ratingsMap: Record<string, PlaceRatings>
-  ratingsLoading: boolean
   seedOilMap: Record<string, SeedOilInfo>
   seedOilLoading: boolean
   showSeedOil: boolean
@@ -124,7 +120,6 @@ export function ResultsStep({
   priceLevels,
   onPriceLevelsChange,
   ratingsMap,
-  ratingsLoading,
   seedOilMap,
   seedOilLoading,
   showSeedOil,
@@ -208,11 +203,6 @@ export function ResultsStep({
                   {ratings.price.label}
                 </span>
               </>
-            ) : ratingsLoading ? (
-              <>
-                {' '}
-                · <span className="muted">price…</span>
-              </>
             ) : null}
             {distance ? ` · ${distance}` : ''}
             {place.address ? ` · ${place.address}` : ''}
@@ -223,7 +213,6 @@ export function ResultsStep({
               </>
             ) : null}
           </p>
-          <RatingsRow ratings={ratings} loading={ratingsLoading && !ratings} />
           {signals.length > 0 && (
             <div className="signal-row">
               {signals.map((sig) => (
@@ -266,13 +255,7 @@ export function ResultsStep({
           </ul>
           <div className="link-row">
             <a href={googleMapsUrl(place, cityLabel)} target="_blank" rel="noreferrer">
-              Google reviews
-            </a>
-            <a href={yelpUrl(place, cityLabel)} target="_blank" rel="noreferrer">
-              Yelp
-            </a>
-            <a href={openTableUrl(place, cityLabel)} target="_blank" rel="noreferrer">
-              OpenTable
+              Directions
             </a>
             <a href={tripadvisorUrl(place, cityLabel)} target="_blank" rel="noreferrer">
               TripAdvisor
@@ -630,7 +613,7 @@ function SourcesLine({ sources, healthyMode }: { sources: ProviderSources | null
       ) : off.length ? (
         <> · {off[0]} not connected</>
       ) : null}
-      {healthyMode && reviewsDown ? <> · review mentions unavailable (the ratings proxy isn&apos;t answering)</> : null}
+      {healthyMode && reviewsDown ? <> · review mentions unavailable (the review search isn&apos;t answering)</> : null}
       {sources?.googlePaused ? <> · {sources.googlePaused}</> : null}
     </p>
   )

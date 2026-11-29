@@ -67,7 +67,7 @@ export async function fetchLodgeSession(
 // Cache confirmed lodge answers for the short burst of HTML/API requests one
 // launch generates. Logged-out answers and outages are never cached, so a
 // revoked session or grant takes effect within LODGE_CACHE_TTL_MS.
-export const LODGE_CACHE_TTL_MS = 15_000
+export const LODGE_CACHE_TTL_MS = 60_000
 const LODGE_CACHE_MAX = 500
 
 export function createLodgeSessionCache(
