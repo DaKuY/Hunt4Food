@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { correctFoodSpelling, parseSearchQuery } from './queryParser'
+import { correctFoodSpelling, parseSearchQuery, withoutPlaceGuess } from './queryParser'
 import { dishSearchAllowsFastFood, keywordBoost } from './keyword'
 import { buildDiscoveryTerms } from './providerDiscovery'
 import { rankRestaurants } from './rank'
@@ -48,5 +48,38 @@ describe('dish searches (2026-11-29: "clam cowder" found nothing)', () => {
   it('asks Google and Yelp for the dish and for the kind of kitchen that serves it', () => {
     expect(buildDiscoveryTerms([], 'clam chowder')).toEqual(['clam chowder', 'seafood restaurant'])
     expect(buildDiscoveryTerms([], 'pho')).toEqual(['pho', 'vietnamese restaurant'])
+  })
+})
+
+describe('spell correction (2026-11-29: "add spell correct")', () => {
+  it('fixes everyday search words as well as foods, and says what it searched for', () => {
+    const helthy = parseSearchQuery('helthy resturant near me')
+    expect(helthy.healthy).toBe(true)
+    expect(helthy.spelling).toEqual({ typed: 'helthy resturant near me', fixed: 'healthy restaurant near me' })
+    expect(parseSearchQuery('clam cowder').spelling).toEqual({ typed: 'clam cowder', fixed: 'clam chowder' })
+    expect(parseSearchQuery('grass fed stake brekfast').spelling?.fixed).toContain('breakfast')
+  })
+
+  it('leaves correct words, everyday words and towns alone', () => {
+    for (const q of ['dinner near me', 'healthy lunch', 'clam chowder', 'healthy food plano', 'healthy food allen', 'healthy food waco', 'sushi in frisco']) {
+      expect(parseSearchQuery(q).spelling, q).toBeNull()
+    }
+    expect(parseSearchQuery('healthy food plano').placeGuess).toBe('plano')
+    expect(parseSearchQuery('healthy food waco').placeGuess).toBe('waco')
+  })
+
+  it('respells a short last word only once it is clearly not a town', () => {
+    const pizaa = parseSearchQuery('pizaa')
+    expect(pizaa.placeGuess).toBe('pizaa')
+    const resolved = withoutPlaceGuess(pizaa)
+    expect(resolved.cuisines).toContain('pizza')
+    expect(resolved.spelling).toEqual({ typed: 'pizaa', fixed: 'pizza' })
+    expect(withoutPlaceGuess(parseSearchQuery('suhi')).cuisines).toContain('sushi')
+  })
+
+  it('"Search for what I typed instead" turns spelling fixes off', () => {
+    const exact = parseSearchQuery('clam cowder', { exact: true })
+    expect(exact.spelling).toBeNull()
+    expect(withoutPlaceGuess(exact, { exact: true }).keyword).toContain('cowder')
   })
 })

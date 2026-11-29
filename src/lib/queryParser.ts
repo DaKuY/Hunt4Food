@@ -37,6 +37,10 @@ export type ParsedQuery = {
    * "acai bowl plano"). The caller geocodes it; if it is not a town, it goes back into the keyword.
    */
   placeGuess: string | null
+  /** The search exactly as typed (trimmed). */
+  typed: string
+  /** Set when words were respelled: "clam cowder" → "clam chowder" ("Showing results for…"). */
+  spelling: { typed: string; fixed: string } | null
 }
 
 /** Mentions that mean "the healthy hunt" even without the word healthy. */
@@ -115,6 +119,28 @@ const FOOD_VOCABULARY = new Set<string>([
   ...CUISINES.flatMap((cuisine) => [cuisine.label, ...cuisine.keywords]).flatMap((phrase) => phrase.toLowerCase().split(/[^a-z]+/)),
 ].filter((word) => word.length >= 3))
 
+/**
+ * Everyday search words, so they are never "corrected" into a food (dinner → diner), and so a
+ * misspelling of them is fixed too ("resturant", "helthy", "brekfast").
+ */
+const COMMON_SEARCH_WORDS = (
+  'dinner dining lunch brunch breakfast takeout delivery family friendly romantic outdoor seating ' +
+  'tonight weekend dessert desserts drinks cocktails happy hour kosher halal gluten dairy allergy ' +
+  'parking price prices cheap fancy upscale local fresh authentic spicy highly rated popular quiet ' +
+  'patio group large party birthday anniversary places nearby within around best healthy healthier ' +
+  'restaurant restaurants organic vegetarian vegan smoothie smoothies seafood steakhouse avocado ' +
+  'tallow special specials options option menu chicken protein bowls clean eating salads grass ' +
+  'pasture raised wild caught kitchen grill cafe bistro market tavern diner sushi seed oils free ' +
+  'without near open late today tomorrow'
+).split(' ')
+
+/** Words the speller may correct to, and words it leaves alone. */
+const SPELL_VOCABULARY = new Set<string>([
+  ...FOOD_VOCABULARY,
+  ...COMMON_SEARCH_WORDS,
+  ...[...FILLER].filter((word) => word.length >= 4),
+])
+
 /** Edit distance with swaps counted as one ("chwoder" → "chowder"). */
 function editDistance(a: string, b: string): number {
   const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)])
@@ -130,19 +156,30 @@ function editDistance(a: string, b: string): number {
 }
 
 /**
- * Fix misspelled food words: "clam cowder" → "clam chowder", "lobstr roll" → "lobster roll".
- * Only words of six letters or more, only to a known food word, and only when exactly one
- * word is that close (so towns like "Waco" or "Plano" are never turned into "taco" or "plant").
+ * Spell correction: "clam cowder" → "clam chowder", "helthy resturant" → "healthy restaurant",
+ * "lobstr roll" → "lobster roll". A word is changed only to a known food or search word, and only
+ * when exactly one known word is that close. Short words are left for the town check first:
+ * a five-letter last word ("plano", "allen") may be a town, and four-letter words ("waco") are only
+ * respelled once they turn out not to be a town (see withoutPlaceGuess).
  */
-export function correctFoodSpelling(text: string): { text: string; fixes: Array<[string, string]> } {
+export function correctSpelling(
+  text: string,
+  { minLength = 5, protectLast = true }: { minLength?: number; protectLast?: boolean } = {},
+): { text: string; fixes: Array<[string, string]> } {
   const fixes: Array<[string, string]> = []
+  const words = text.match(/[a-z]+/g) ?? []
+  const last = words[words.length - 1]
+  let seen = 0
   const out = text.replace(/[a-z]+/g, (word) => {
-    if (word.length < 6 || FOOD_VOCABULARY.has(word) || FILLER.has(word)) return word
+    seen += 1
+    const isLast = seen === words.length && word === last
+    if (word.length < minLength || SPELL_VOCABULARY.has(word)) return word
+    if (protectLast && isLast && word.length < 6) return word
     const max = word.length >= 8 ? 2 : 1
     let best: string[] = []
     let bestDistance = max + 1
-    for (const known of FOOD_VOCABULARY) {
-      if (Math.abs(known.length - word.length) > max) continue
+    for (const known of SPELL_VOCABULARY) {
+      if (known.length < 4 || Math.abs(known.length - word.length) > max) continue
       const distance = editDistance(word, known)
       if (distance < bestDistance) {
         best = [known]
@@ -154,6 +191,16 @@ export function correctFoodSpelling(text: string): { text: string; fixes: Array<
     return best[0]!
   })
   return { text: out, fixes }
+}
+
+/** Older name, kept for callers and tests. */
+export const correctFoodSpelling = (text: string) => correctSpelling(text)
+
+/** The typed search with the fixes applied, keeping the rest exactly as typed. */
+function respell(typed: string, fixes: Array<[string, string]>): string {
+  let out = typed
+  for (const [wrong, right] of fixes) out = out.replace(new RegExp(`\\b${escapeRegExp(wrong)}\\b`, 'i'), right)
+  return out
 }
 
 /** Words that name food, so "healthy salmon Dallas TX" keeps "salmon" out of the city. */
@@ -170,7 +217,9 @@ function snapMiles(miles: number): number {
   return [1, 3, 5, 10].find((choice) => miles <= choice) ?? 10
 }
 
-export function parseSearchQuery(raw: string): ParsedQuery {
+export function parseSearchQuery(raw: string, { exact = false }: { exact?: boolean } = {}): ParsedQuery {
+  const typed = raw.trim()
+  const allFixes: Array<[string, string]> = []
   // "Coppell, TX" → "coppell tx" so the place survives punctuation-based stops.
   let text = raw.toLowerCase().replace(/[’']/g, "'").replace(/,\s*([a-z]{2})\b/g, ' $1').replace(/\s+/g, ' ').trim()
 
@@ -219,8 +268,12 @@ export function parseSearchQuery(raw: string): ParsedQuery {
   }
 
   // "clam cowder" → "clam chowder" (after the place is taken out, so town names stay as typed).
-  const spelling = correctFoodSpelling(text)
-  text = spelling.text
+  // exact: "Search for what I typed instead".
+  if (!exact) {
+    const spelled = correctSpelling(text)
+    text = spelled.text
+    allFixes.push(...spelled.fixes)
+  }
 
   // "healthy food Coppell", "acai bowl plano", "Coppell": trailing words that are not food or filler.
   let placeGuess: string | null = null
@@ -325,12 +378,27 @@ export function parseSearchQuery(raw: string): ParsedQuery {
     keyword,
     brand,
     placeGuess,
+    typed,
+    spelling: allFixes.length ? { typed, fixed: respell(typed, allFixes) } : null,
   }
 }
 
-/** Put an unresolved place guess back where it came from: the keyword ("birria", not a town). */
-export function withoutPlaceGuess(parsed: ParsedQuery): ParsedQuery {
+/**
+ * Put an unresolved place guess back where it came from: the keyword ("birria", not a town).
+ * Not a town, so short words may be respelled now ("pizaa" → "pizza", "suhi" → "sushi").
+ */
+export function withoutPlaceGuess(parsed: ParsedQuery, { exact = false }: { exact?: boolean } = {}): ParsedQuery {
   if (!parsed.placeGuess) return parsed
+  if (!exact) {
+    const spelled = correctSpelling(parsed.placeGuess, { minLength: 4, protectLast: false })
+    if (spelled.fixes.length) {
+      const before = parsed.spelling?.fixed ?? parsed.typed
+      const fixed = respell(before, spelled.fixes)
+      // The respelled words may now name a food or a kind of healthy: read the search again.
+      const again = parseSearchQuery(fixed, { exact: true })
+      return { ...withoutPlaceGuess(again, { exact: true }), typed: parsed.typed, spelling: { typed: parsed.typed, fixed } }
+    }
+  }
   const keyword = parsed.brand || parsed.healthy || parsed.cuisines.length ? parsed.keyword : [parsed.keyword, parsed.placeGuess].filter(Boolean).join(' ')
   return { ...parsed, keyword, placeGuess: null }
 }
