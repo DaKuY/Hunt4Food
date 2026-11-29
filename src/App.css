@@ -142,6 +142,10 @@
   background: none;
   padding: 0;
   cursor: pointer;
+  /* Phones: a 44px-tall tap area without changing the look. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 .topbar nav a:hover,
