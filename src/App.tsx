@@ -438,6 +438,7 @@ function SearchFlow() {
         const quality = ratingQualityAdjustment(ratingsMap[place.id])
         const reasons = place.reasons.filter(
           (reason) =>
+            reason !== 'Popular locally' &&
             !reason.startsWith('Strong public ratings') &&
             !reason.startsWith('Mixed public ratings'),
         )

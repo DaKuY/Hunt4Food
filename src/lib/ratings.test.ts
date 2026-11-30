@@ -37,7 +37,8 @@ describe('ratingQualityAdjustment', () => {
       ),
     )
     expect(strong.points).toBeGreaterThanOrEqual(3)
-    expect(strong.reason).toMatch(/Strong public ratings/)
+    // Cards never talk about ratings (2026-11-30): just "Popular locally".
+    expect(strong.reason).toBe('Popular locally')
   })
 
   it('shrinks tiny review samples toward the prior', () => {

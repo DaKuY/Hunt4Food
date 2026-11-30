@@ -403,7 +403,7 @@ export function ResultsStep({
               type="button"
               className={`chip healthy ${healthyPrefs.quick ? 'on' : ''}`}
               aria-pressed={Boolean(healthyPrefs.quick)}
-              title="Order-at-the-counter spots first: bowls, salads, smoothies, cafes"
+              title="Also show order-at-the-counter spots (bowls, salads, cafes), first in the list"
               onClick={() => onHealthyPrefsChange({ ...healthyPrefs, quick: !healthyPrefs.quick })}
             >
               Quick bite

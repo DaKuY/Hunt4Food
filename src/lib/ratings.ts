@@ -61,20 +61,13 @@ export function ratingQualityAdjustment(ratings: PlaceRatings | null | undefined
   if (quality >= 4.35 && totalReviews >= 100) points += 1
   points = Math.max(-6, Math.min(9, points))
 
-  if (points >= 3) {
-    return {
-      points,
-      reason: `Strong public ratings across ${sources.length} review source${sources.length === 1 ? '' : 's'}`,
-    }
-  }
-  if (points <= -3) {
-    return {
-      points,
-      reason: `Mixed public ratings across ${sources.length} review source${sources.length === 1 ? '' : 's'}`,
-    }
-  }
+  // Ratings still nudge the order, but the cards don't talk about them (2026-11-30).
+  if (points >= 3) return { points, reason: POPULAR_REASON }
   return { points }
 }
+
+/** The only rating-based line a card shows. */
+export const POPULAR_REASON = 'Popular locally'
 
 const CACHE_VERSION = 'v8'
 

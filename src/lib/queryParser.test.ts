@@ -153,10 +153,10 @@ describe('parseSearchQuery lunch', () => {
 describe('withDefaultHealthyFocus', () => {
   const focus = (q: string) => withDefaultHealthyFocus(parseSearchQuery(q)).healthyFocus
 
-  it('starts plain healthy searches with Clean kitchens selected', () => {
-    expect(focus('healthy')).toEqual(['clean'])
-    expect(focus('healthy near me')).toEqual(['clean'])
-    expect(focus('healthy no seed oils')).toEqual(['clean'])
+  it('starts plain healthy searches as All healthy (2026-11-30)', () => {
+    expect(focus('healthy')).toEqual([])
+    expect(focus('healthy near me')).toEqual([])
+    expect(focus('healthy no seed oils')).toEqual([])
   })
 
   it('keeps a kind, dish, brand or other food that was asked for', () => {
