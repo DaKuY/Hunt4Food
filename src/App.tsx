@@ -74,6 +74,7 @@ import { CuisineStep } from './components/CuisineStep'
 import { BrandMark, brandAriaLabel } from './components/BrandMark'
 import { leaveToLodge, LODGE_HOME } from './lib/lodgeHome'
 import { PREFS_PULLED, startAccountSync } from './lib/accountSync'
+import { reportNoResults } from './lib/insights'
 import './App.css'
 
 const CityStep = lazy(() =>
@@ -335,6 +336,9 @@ function SearchFlow() {
   const [loading, setLoading] = useState(() => start.waitForHere)
   const [error, setError] = useState<string | null>(null)
   const [openNowOnly, setOpenNowOnly] = useState(false)
+  const searchTextRef = useRef('')
+  const searchSerialRef = useRef(0)
+  const loggedSerialRef = useRef(-1)
   const [hasWebsiteOnly, setHasWebsiteOnly] = useState(false)
   const [shortlist, setShortlist] = useState<ShortlistItem[]>(() => loadShortlist())
   usePrefsPulled(() => setShortlist(loadShortlist()))
@@ -434,6 +438,15 @@ function SearchFlow() {
       searchAbortRef.current?.abort()
     }
   }, [])
+
+  // A search the member typed came back empty (not an outage): note its words, once.
+  useEffect(() => {
+    if (step !== 'results' || loading || displayPlaces.length > 0) return
+    if (error && !error.startsWith('No matching')) return
+    if (!searchTextRef.current || loggedSerialRef.current === searchSerialRef.current) return
+    loggedSerialRef.current = searchSerialRef.current
+    reportNoResults(searchTextRef.current)
+  }, [step, loading, displayPlaces.length, error])
 
   useEffect(() => {
     if (displayPlaces.length === 0) return
@@ -945,6 +958,7 @@ function SearchFlow() {
 
   /** Plain-language search: parse, find the place, set every filter, then search. */
   async function askSearch(text: string, picked: CuisineId[] = cuisines, exact = false) {
+    noteSearchText(text)
     let parsed = parseSearchQuery(text, { exact })
     cancelLocate()
     setAsking(true)
@@ -1059,7 +1073,14 @@ function SearchFlow() {
     await runSearch(selection, food, diet, kw)
   }
 
+  /** What was searched, for the private "found nothing" list (insights.ts). */
+  function noteSearchText(text: string) {
+    searchTextRef.current = text.trim()
+    searchSerialRef.current += 1
+  }
+
   async function startFind() {
+    noteSearchText([...cuisines.filter((id) => id !== 'healthy').map((id) => cuisineById(id).label), keyword.trim()].filter(Boolean).join(' '))
     // "healthy food in Coppell TX" typed in the keyword box: move there and search, like the ask bar.
     if (keyword.trim() && parseSearchQuery(keyword).location) {
       void askSearch(keyword, cuisines)

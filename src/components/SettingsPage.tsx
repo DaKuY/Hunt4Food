@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { proxyGet } from '../lib/ratingsProxy'
 import { accountSyncConnected } from '../lib/accountSync'
+import { loadNoResults, type NoResultsReport } from '../lib/insights'
 import { loadSettings, saveSettings } from '../lib/settings'
 
 export function SettingsPage() {
@@ -42,6 +43,8 @@ export function SettingsPage() {
       <p className="muted small">
         Tip: in Safari tap Share → Add to Home Screen (Chrome: ⋮ → Install app) to open Hunt4Food like an app.
       </p>
+
+      <NoResultsPanel />
 
       <h3 className="subhead">Google Places (optional)</h3>
       <label className="field">
@@ -116,5 +119,51 @@ function GoogleBudgetPanel({ budget }: { budget: BudgetStatus | null | 'error' }
         ))}
       </ul>
     </div>
+  )
+}
+
+/** Admins only: searches that found nothing, so the dish dictionary and spelling fixes can grow. */
+function NoResultsPanel() {
+  const [report, setReport] = useState<NoResultsReport | null | 'loading'>('loading')
+  useEffect(() => {
+    let cancelled = false
+    void loadNoResults().then((r) => {
+      if (!cancelled) setReport(r)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  if (report === 'loading' || report === null) return null
+  return (
+    <section className="no-results-panel">
+      <h3 className="subhead">Searches that found nothing (admin)</h3>
+      {!report.connected ? (
+        <p className="muted small">Connect the free Upstash store in Vercel to start this list.</p>
+      ) : (
+        <>
+          {[
+            ['This month', report.thisMonth ?? []],
+            ['Last month', report.lastMonth ?? []],
+          ].map(([label, rows]) => (
+            <div key={label as string}>
+              <p className="muted small"><strong>{label as string}</strong></p>
+              {(rows as Array<{ words: string; count: number }>).length ? (
+                <ul className="small">
+                  {(rows as Array<{ words: string; count: number }>).slice(0, 25).map((row) => (
+                    <li key={row.words}>
+                      “{row.words}” · {row.count}×
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted small">None yet.</p>
+              )}
+            </div>
+          ))}
+          <p className="muted small">Only the words are kept: no names, accounts or locations.</p>
+        </>
+      )}
+    </section>
   )
 }

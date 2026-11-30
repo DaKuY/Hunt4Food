@@ -21,6 +21,8 @@ const PUBLIC_FILES = new Set([
 /** Static / Vite internals: no user data. HTML, `/`, and `/api/*` stay gated. */
 export function isUngatedPath(pathname: string): boolean {
   const path = pathname.split('?')[0] || '/'
+  // The daily self-check has its own secret and returns only service status (api/health.ts).
+  if (path === '/api/health') return true
   if (path === '/api' || path.startsWith('/api/')) return false
   if (PUBLIC_FILES.has(path)) return true
   if (
