@@ -21,6 +21,10 @@ type ProviderCandidate = {
   summary?: string
   /** Google's typical spend per person in USD (20–30): the average-entrée estimate. */
   perPerson?: { start: number | null; end: number | null } | null
+  /** Weekly hours ([day, hour, minute], day 0 = Sunday) and the place's UTC offset in minutes. */
+  hours?: { periods: Array<{ o: [number, number, number]; c: [number, number, number] | null }>; offset: number | null } | null
+  /** Reservations, outdoor seating, kids, brunch / dinner, when the source says so. */
+  features?: Record<string, boolean>
   servesVegetarianFood?: boolean
   matchedTerm: string
 }
@@ -109,9 +113,41 @@ export const GOOGLE_FIELD_MASK = [
   'places.priceLevel',
   // Same Text Search Enterprise tier as priceLevel and rating: no extra cost.
   'places.priceRange',
+  'places.regularOpeningHours',
+  'places.utcOffsetMinutes',
+  // Enterprise + Atmosphere, the tier editorialSummary already puts every search in.
+  'places.reservable',
+  'places.outdoorSeating',
+  'places.goodForChildren',
+  'places.servesBreakfast',
+  'places.servesBrunch',
+  'places.servesLunch',
+  'places.servesDinner',
   'places.editorialSummary',
   'places.servesVegetarianFood',
 ].join(',')
+
+type GooglePoint = { day?: number; hour?: number; minute?: number }
+type GooglePeriod = { open?: GooglePoint; close?: GooglePoint }
+
+/** Google's opening periods as compact [day, hour, minute] pairs; null when there are none. */
+export function compactHours(
+  periods: GooglePeriod[] | undefined,
+  offset: number | undefined,
+): { periods: Array<{ o: [number, number, number]; c: [number, number, number] | null }>; offset: number | null } | null {
+  const point = (p?: GooglePoint): [number, number, number] | null =>
+    p && Number.isInteger(p.day) ? [p.day!, p.hour ?? 0, p.minute ?? 0] : null
+  const out = (periods ?? []).flatMap((period) => {
+    const o = point(period.open)
+    return o ? [{ o, c: point(period.close) }] : []
+  })
+  return out.length ? { periods: out.slice(0, 21), offset: Number.isFinite(offset) ? offset! : null } : null
+}
+
+function definedOnly(values: Record<string, boolean | undefined>): Record<string, boolean> | undefined {
+  const out = Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v === 'boolean')) as Record<string, boolean>
+  return Object.keys(out).length ? out : undefined
+}
 
 /** Google's priceRange in whole US dollars; anything else (other currencies, no data) is null. */
 export function perPersonUsd(range?: {
@@ -178,6 +214,15 @@ async function googleSearch(
       nationalPhoneNumber?: string
       priceLevel?: string
       priceRange?: { startPrice?: { currencyCode?: string; units?: string }; endPrice?: { currencyCode?: string; units?: string } }
+      regularOpeningHours?: { periods?: GooglePeriod[] }
+      utcOffsetMinutes?: number
+      reservable?: boolean
+      outdoorSeating?: boolean
+      goodForChildren?: boolean
+      servesBreakfast?: boolean
+      servesBrunch?: boolean
+      servesLunch?: boolean
+      servesDinner?: boolean
     }>
   }
 
@@ -202,6 +247,16 @@ async function googleSearch(
       url: place.googleMapsUri ?? null,
       summary: place.editorialSummary?.text?.trim().slice(0, 400) || undefined,
       perPerson: perPersonUsd(place.priceRange),
+      hours: compactHours(place.regularOpeningHours?.periods, place.utcOffsetMinutes),
+      features: definedOnly({
+        reservable: place.reservable,
+        outdoorSeating: place.outdoorSeating,
+        goodForChildren: place.goodForChildren,
+        servesBreakfast: place.servesBreakfast,
+        servesBrunch: place.servesBrunch,
+        servesLunch: place.servesLunch,
+        servesDinner: place.servesDinner,
+      }),
       servesVegetarianFood: place.servesVegetarianFood ?? undefined,
       matchedTerm: term,
     }]
@@ -243,6 +298,7 @@ async function yelpSearch(
       price?: string
       url?: string
       display_phone?: string
+      transactions?: string[]
     }>
   }
 
@@ -265,6 +321,7 @@ async function yelpSearch(
       reviewCount: business.review_count ?? null,
       price: business.price ?? null,
       url: business.url ?? null,
+      ...(business.transactions?.includes('restaurant_reservation') ? { features: { reservable: true } } : {}),
       matchedTerm: term,
     }]
   })

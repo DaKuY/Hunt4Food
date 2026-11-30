@@ -1,3 +1,4 @@
+import { mergeFeatures, type PlaceFeatures, type WeeklyHours } from './placeDetails'
 import { dishPlaceSearch } from './keyword'
 import { cuisineById } from '../data/cuisines'
 import { googlePriceLevel, yelpPriceLevel } from './priceRange'
@@ -24,6 +25,8 @@ export type ProviderCandidate = {
   summary?: string
   servesVegetarianFood?: boolean
   perPerson?: { start: number | null; end: number | null } | null
+  hours?: WeeklyHours | null
+  features?: PlaceFeatures
   matchedTerm: string
 }
 
@@ -335,6 +338,9 @@ export function mergeProviderCandidates(
       if (candidate.servesVegetarianFood) existing.vegetarian ||= 'yes'
       existing.website ||= candidate.website
       existing.phone ||= candidate.phone
+      existing.hours ||= candidate.hours ?? undefined
+      existing.features = mergeFeatures(existing.features, candidate.features)
+      if (candidate.source === 'google' && candidate.url) existing.mapsUrl ||= candidate.url
       if (candidate.source === 'yelp') existing.yelpId ||= candidate.id
       seedCandidateRating(existing, cityLabel, candidate)
       continue
@@ -357,6 +363,9 @@ export function mergeProviderCandidates(
       yelpId: candidate.source === 'yelp' ? candidate.id : undefined,
       description: candidate.summary,
       vegetarian: candidate.servesVegetarianFood ? 'yes' : undefined,
+      hours: candidate.hours ?? undefined,
+      features: candidate.features,
+      mapsUrl: candidate.source === 'google' ? candidate.url ?? undefined : undefined,
     }
     seedCandidateRating(place, cityLabel, candidate)
     pool.push(place)

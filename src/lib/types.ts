@@ -73,6 +73,12 @@ export type Restaurant = {
   providerReviewCount?: number
   /** Google's editorial summary of the place; read for healthy evidence. */
   description?: string
+  /** Google weekly hours: open / closed is worked out when shown (see placeDetails.openStatus). */
+  hours?: import('./placeDetails').WeeklyHours
+  /** Reservations, outdoor seating, kids, brunch / dinner, when a source says so. */
+  features?: import('./placeDetails').PlaceFeatures
+  /** The place's Google Maps listing (directions, booking through Google's partners). */
+  mapsUrl?: string
 }
 
 export type HealthyLane = 'clean_cooking' | 'smoothie' | 'protein'

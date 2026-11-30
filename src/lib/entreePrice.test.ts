@@ -4,9 +4,9 @@ import { GOOGLE_FIELD_MASK, perPersonUsd } from '../../api/discover'
 
 describe('average entrée price (2026-11-29: "so I know how expensive it is")', () => {
   it("uses Google's per-person range when it has one", () => {
-    expect(entreeEstimate(2, { start: 20, end: 30 })).toEqual({ text: '~$25', basis: 'range' })
-    expect(entreeEstimate(null, { start: 100, end: null })).toEqual({ text: '$100+', basis: 'range' })
-    expect(entreeEstimate(1, { start: null, end: 10 })).toEqual({ text: 'under $10', basis: 'range' })
+    expect(entreeEstimate(2, { start: 20, end: 30 })).toEqual({ text: '~$25', basis: 'range', value: 25 })
+    expect(entreeEstimate(null, { start: 100, end: null })).toEqual({ text: '$100+', basis: 'range', value: 100 })
+    expect(entreeEstimate(1, { start: null, end: 10 })).toEqual({ text: 'under $10', basis: 'range', value: 10 })
   })
 
   it('falls back to a typical entrée for the price level', () => {

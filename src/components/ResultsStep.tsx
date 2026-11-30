@@ -10,7 +10,9 @@ import { HEALTHY_FOCUS_OPTIONS, signalSourceLabel } from '../lib/healthySignals'
 import type { PriceLevel } from '../lib/priceRange'
 import { FIRST_RESULT_ID, scrollToFirstResult } from '../lib/scroll'
 import type { PlaceRatings } from '../lib/ratings'
-import { formatDistanceMiles, isProbablyOpenNow } from '../lib/rank'
+import { formatDistanceMiles } from '../lib/rank'
+import { FEATURE_FILTERS, hasFeature, openStatus, reserveUrl, type FeatureId } from '../lib/placeDetails'
+import { whatToOrder } from '../lib/whatToOrder'
 import type { SeedOilInfo } from '../lib/seedOil'
 import { lunchVerdict } from '../lib/lunch'
 import { seedOilVerdict } from '../lib/seedOilStatus'
@@ -92,6 +94,8 @@ const AVOID_LABELS: Record<HealthyFocusId, string> = {
 const KM_PER_MILE = 1.609
 const DISTANCE_CHOICES = [1, 3, 5, 10] as const
 const PRICE_CHOICES: PriceLevel[] = [1, 2, 3, 4]
+/** "Entrées up to $15 / $25 / $40", from the average-entrée estimate. */
+const ENTREE_CHOICES = [15, 25, 40] as const
 
 export function ResultsStep({
   places,
@@ -142,16 +146,20 @@ export function ResultsStep({
   onNewSearch,
   scrollToResultsKey = 0,
 }: Props) {
+  const [features, setFeatures] = useState<FeatureId[]>([])
+  const [entreeMax, setEntreeMax] = useState<number | null>(null)
   const filtered = places.filter((p) => {
     if (hasWebsiteOnly && !p.website) return false
     if (maxMiles != null && p.distanceKm > maxMiles * KM_PER_MILE) return false
     // Price comes from Google/Yelp; places with no price data yet stay listed.
     const level = ratingsMap[p.id]?.price.level
     if (priceLevels.length && level != null && !priceLevels.includes(level)) return false
-    if (openNowOnly) {
-      const open = isProbablyOpenNow(p.openingHours)
-      if (open === false) return false
-    }
+    const entree = ratingsMap[p.id]?.price.entreeValue
+    if (entreeMax != null && entree != null && entree > entreeMax) return false
+    // Closed places go; places whose hours are unknown stay listed.
+    if (openNowOnly && openStatus(p).open === false) return false
+    // Outdoor seating, reservations…: only places a source says yes for.
+    if (features.some((id) => !hasFeature(p, id))) return false
     return true
   })
 
@@ -181,6 +189,9 @@ export function ResultsStep({
     const isFavorite = favoriteIds.has(place.id)
     const signals = place.signals ?? []
     const distance = formatDistanceMiles(place.distanceKm)
+    const status = openStatus(place)
+    const order = keyword ? null : whatToOrder(place)
+    const reserve = reserveUrl(place)
     return (
       <li
         key={place.id}
@@ -194,6 +205,9 @@ export function ResultsStep({
             {place.nextBest && <span className="next-best-badge">Next best</span>}
             {isFavorite && <span className="favorite-badge">Favorite</span>}
           </h3>
+          {status.label ? (
+            <p className={`open-line ${status.open ? 'is-open' : 'is-closed'}`}>{status.label}</p>
+          ) : null}
           <p className="meta">
             {place.cuisines.slice(0, 3).map((c) => c.replace(/_/g, ' ')).join(' · ') || place.amenity || 'Restaurant'}
             {ratings?.price.label || ratings?.price.entree ? (
@@ -247,7 +261,13 @@ export function ResultsStep({
           ) : seedOilLoading && showSeedOil ? (
             <p className="seed-oil-badge muted">Checking seed-oil data…</p>
           ) : null}
-          {dishes?.length ? (
+          {order ? (
+            <p className="order-tip">
+              <span className="order-tip-label">What to order</span>
+              {order.dish}
+              <span className="muted small"> · {order.source === 'reviews' ? 'from reviews & the listing' : 'a good pick at this kind of kitchen'}</span>
+            </p>
+          ) : dishes?.length ? (
             <p className="popular-dishes">
               <span className="popular-dishes-label">Typical dishes</span>
               {dishes.join(' · ')}
@@ -261,6 +281,11 @@ export function ResultsStep({
             ))}
           </ul>
           <div className="link-row">
+            {reserve ? (
+              <a className="reserve-link" href={safeExternalUrl(reserve, googleMapsUrl(place, cityLabel))} target="_blank" rel="noreferrer">
+                Reserve
+              </a>
+            ) : null}
             <a href={googleMapsUrl(place, cityLabel)} target="_blank" rel="noreferrer">
               Directions
             </a>
@@ -412,6 +437,20 @@ export function ResultsStep({
         </div>
       ) : null}
 
+      <div className="filters chip-row wrap" role="group" aria-label="Average entrée price">
+        {ENTREE_CHOICES.map((max) => (
+          <button
+            key={max}
+            type="button"
+            className={`chip ghost ${entreeMax === max ? 'on' : ''}`}
+            aria-pressed={entreeMax === max}
+            onClick={() => setEntreeMax(entreeMax === max ? null : max)}
+          >
+            Entrées ≤ ${max}
+          </button>
+        ))}
+      </div>
+
       <div className="filters chip-row wrap" role="group" aria-label="Distance and price">
         {DISTANCE_CHOICES.map((miles) => (
           <button
@@ -443,9 +482,33 @@ export function ResultsStep({
       </div>
 
       <div className="filters chip-row wrap">
-        <button type="button" className={`chip ghost ${openNowOnly ? 'on' : ''}`} onClick={onToggleOpenNow}>
-          Prefer open now
+        <button type="button" className={`chip ghost ${openNowOnly ? 'on' : ''}`} aria-pressed={openNowOnly} onClick={onToggleOpenNow}>
+          Open now
         </button>
+        {FEATURE_FILTERS.map((option) => {
+          const on = features.includes(option.id)
+          return (
+            <button
+              key={option.id}
+              type="button"
+              className={`chip ghost ${on ? 'on' : ''}`}
+              aria-pressed={on}
+              title="Only places Google or Yelp say this about"
+              onClick={() => setFeatures(on ? features.filter((f) => f !== option.id) : [...features, option.id])}
+            >
+              {option.label}
+            </button>
+          )
+        })}
+        {filtered.length > 0 && mapReady ? (
+          <button
+            type="button"
+            className="chip ghost"
+            onClick={() => document.getElementById('results-map')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          >
+            Map
+          </button>
+        ) : null}
         {onToggleLunchSpecial ? (
           <button
             type="button"
@@ -516,6 +579,8 @@ export function ResultsStep({
             onClick={() => {
               onMaxMilesChange(null)
               onPriceLevelsChange([])
+              setFeatures([])
+              setEntreeMax(null)
               if (openNowOnly) onToggleOpenNow()
               if (hasWebsiteOnly) onToggleWebsite()
             }}
@@ -547,9 +612,25 @@ export function ResultsStep({
       )}
 
       {filtered.length > 0 && mapReady && (
-        <Suspense fallback={null}>
-          <ResultsMap places={filtered} center={cityCenter} />
-        </Suspense>
+        <div id="results-map" className="results-map-anchor">
+          <Suspense fallback={null}>
+            <ResultsMap
+              places={filtered}
+              center={cityCenter}
+              details={Object.fromEntries(
+                filtered.map((p) => [
+                  p.id,
+                  {
+                    entree: ratingsMap[p.id]?.price.entree ?? null,
+                    open: openStatus(p).label,
+                    order: keyword ? null : whatToOrder(p)?.dish ?? null,
+                    reserve: reserveUrl(p),
+                  },
+                ]),
+              )}
+            />
+          </Suspense>
+        </div>
       )}
 
       {healthyMode && !loading && places.length > 0 && places.length < 10 ? (
