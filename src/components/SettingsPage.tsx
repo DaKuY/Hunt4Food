@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { proxyGet } from '../lib/ratingsProxy'
+import { accountSyncConnected } from '../lib/accountSync'
 import { loadSettings, saveSettings } from '../lib/settings'
 
 export function SettingsPage() {
@@ -31,6 +32,16 @@ export function SettingsPage() {
       {message && <p className="banner">{message}</p>}
 
       <GoogleBudgetPanel budget={budget} />
+
+      <h3 className="subhead">Your lists on every device</h3>
+      <p className="muted small">
+        {accountSyncConnected()
+          ? 'On: “Loved it”, “Not for me” and your Shortlist follow your Base Camp account to any phone or computer.'
+          : 'Off for now: your lists stay on this device. They sync automatically once the free Upstash store is connected in Vercel (the same one the Google usage counter uses).'}
+      </p>
+      <p className="muted small">
+        Tip: in Safari tap Share → Add to Home Screen (Chrome: ⋮ → Install app) to open Hunt4Food like an app.
+      </p>
 
       <h3 className="subhead">Google Places (optional)</h3>
       <label className="field">

@@ -73,6 +73,7 @@ import { AskBar } from './components/AskBar'
 import { CuisineStep } from './components/CuisineStep'
 import { BrandMark, brandAriaLabel } from './components/BrandMark'
 import { leaveToLodge, LODGE_HOME } from './lib/lodgeHome'
+import { PREFS_PULLED, startAccountSync } from './lib/accountSync'
 import './App.css'
 
 const CityStep = lazy(() =>
@@ -221,7 +222,20 @@ function searchStart(restored: CitySelection | null, params: URLSearchParams, cu
 
 function useTaste() {
   const [taste, setTaste] = useState<TasteProfile>(() => loadTaste())
+  // The account's copy arrived (another phone or computer): show it.
+  usePrefsPulled(() => setTaste(loadTaste()))
   return { taste, setTaste }
+}
+
+/** Runs `reload` when account sync brings in "Loved it", "Not for me" or Shortlist changes. */
+function usePrefsPulled(reload: () => void) {
+  const reloadRef = useRef(reload)
+  reloadRef.current = reload
+  useEffect(() => {
+    const listener = () => reloadRef.current()
+    window.addEventListener(PREFS_PULLED, listener)
+    return () => window.removeEventListener(PREFS_PULLED, listener)
+  }, [])
 }
 
 function hasSearchCriteria(cuisines: CuisineId[], keyword: string): boolean {
@@ -323,6 +337,7 @@ function SearchFlow() {
   const [openNowOnly, setOpenNowOnly] = useState(false)
   const [hasWebsiteOnly, setHasWebsiteOnly] = useState(false)
   const [shortlist, setShortlist] = useState<ShortlistItem[]>(() => loadShortlist())
+  usePrefsPulled(() => setShortlist(loadShortlist()))
   const [shareMessage, setShareMessage] = useState<string | null>(null)
   const [healthyStatus, setHealthyStatus] = useState<string | null>(null)
   const [scrollToResultsKey, setScrollToResultsKey] = useState(0)
@@ -1346,6 +1361,7 @@ function SearchFlow() {
 function TasteRoute() {
   const { taste, setTaste } = useTaste()
   const [shortlist, setShortlist] = useState<ShortlistItem[]>(() => loadShortlist())
+  usePrefsPulled(() => setShortlist(loadShortlist()))
   const shareUrl = useMemo(() => {
     const payload = encodeURIComponent(JSON.stringify(shortlist))
     return `${window.location.origin}${window.location.pathname}#/shortlist?data=${payload}`
@@ -1434,6 +1450,8 @@ function Shell() {
 
   useEffect(() => {
     ensureCacheGeneration()
+    // Loved it / Not for me / Shortlist follow the Base Camp account (no-op until Upstash is connected).
+    void startAccountSync()
     // Pruning parses every cached entry; keep it off the startup path.
     const idle = (window as Window & { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback
     if (idle) {

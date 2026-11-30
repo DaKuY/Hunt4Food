@@ -14,6 +14,8 @@ const PUBLIC_FILES = new Set([
   '/favicon.svg',
   '/hunt4food-logo.svg',
   '/robots.txt',
+  // The home-screen manifest holds no user data; phones fetch it when adding the app.
+  '/manifest.webmanifest',
 ])
 
 /** Static / Vite internals: no user data. HTML, `/`, and `/api/*` stay gated. */
