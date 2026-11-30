@@ -19,6 +19,10 @@ export function writeJson<T>(key: string, value: T): void {
   } catch {
     // Quota or private mode — ignore
   }
+  // Account sync listens for taste / shortlist saves (accountSync.ts).
+  if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('hunt4food:saved', { detail: { key } }))
+  }
 }
 
 type CacheEntry<T> = {

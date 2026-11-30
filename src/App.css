@@ -1219,3 +1219,41 @@ main {
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+
+/* 2026-11-30: open / closing time, what to order, Reserve, price pins on the map. */
+.open-line {
+  margin: 0.15rem 0 0.1rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.open-line.is-open { color: #2f7d4a; }
+.open-line.is-closed { color: #a94a2e; }
+.order-tip {
+  margin: 0.5rem 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  line-height: 1.4;
+}
+.order-tip-label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.reserve-link { font-weight: 700; }
+.results-map-anchor { scroll-margin-top: 7rem; }
+.price-pin {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #0a4a2a;
+  color: #fbf3ec;
+  font: 700 12px/1.2 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  border: 1.5px solid #06301b;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+}
+.price-pin--next { background: #85632a; border-color: #5e4519; }
+.gmap-info-line { display: block; margin-top: 2px; font-size: 13px; }

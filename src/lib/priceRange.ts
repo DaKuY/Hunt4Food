@@ -7,6 +7,8 @@ export type PriceRange = {
   source: 'google' | 'yelp' | null
   /** Estimated average entrée, e.g. "~$24" or "$65+" (2026-11-29: "how expensive is it"). */
   entree?: string | null
+  /** The estimate as a number of dollars, for the entrée price filter. */
+  entreeValue?: number | null
   /** Where the entrée estimate comes from: Google's per-person range, or the price level. */
   entreeBasis?: 'range' | 'level' | null
 }
@@ -21,14 +23,14 @@ const TYPICAL_ENTREE: Record<PriceLevel, number> = { 1: 10, 2: 20, 3: 40, 4: 65 
 export function entreeEstimate(
   level: PriceLevel | null,
   perPerson?: { start: number | null; end: number | null } | null,
-): { text: string; basis: 'range' | 'level' } | null {
+): { text: string; basis: 'range' | 'level'; value: number } | null {
   const start = perPerson?.start ?? null
   const end = perPerson?.end ?? null
-  if (start != null && end != null && end >= start) return { text: `~$${Math.round((start + end) / 2)}`, basis: 'range' }
-  if (start != null) return { text: `$${start}+`, basis: 'range' }
-  if (end != null) return { text: `under $${end}`, basis: 'range' }
+  if (start != null && end != null && end >= start) return { text: `~$${Math.round((start + end) / 2)}`, basis: 'range', value: Math.round((start + end) / 2) }
+  if (start != null) return { text: `$${start}+`, basis: 'range', value: start }
+  if (end != null) return { text: `under $${end}`, basis: 'range', value: end }
   if (level == null) return null
-  return { text: level === 4 ? `$${TYPICAL_ENTREE[4]}+` : `~$${TYPICAL_ENTREE[level]}`, basis: 'level' }
+  return { text: level === 4 ? `$${TYPICAL_ENTREE[4]}+` : `~$${TYPICAL_ENTREE[level]}`, basis: 'level', value: TYPICAL_ENTREE[level] }
 }
 
 const LABELS: Record<PriceLevel, string> = {
@@ -79,7 +81,7 @@ export function mergePrice(
 ): PriceRange {
   const level = google ?? yelp ?? null
   const entree = entreeEstimate(level, perPerson)
-  const base = { entree: entree?.text ?? null, entreeBasis: entree?.basis ?? null }
+  const base = { entree: entree?.text ?? null, entreeBasis: entree?.basis ?? null, entreeValue: entree?.value ?? null }
   if (google != null) return { level: google, label: priceLabel(google), source: 'google', ...base }
   if (yelp != null) return { level: yelp, label: priceLabel(yelp), source: 'yelp', ...base }
   return { level: null, label: null, source: entree ? 'google' : null, ...base }

@@ -403,10 +403,13 @@ export function withoutPlaceGuess(parsed: ParsedQuery, { exact = false }: { exac
   return { ...parsed, keyword, placeGuess: null }
 }
 
-/** Hunt4Food's default kind of healthy: clean kitchens (and clean juice bars). */
-export const DEFAULT_HEALTHY_FOCUS: HealthyFocusId[] = ['clean']
+/**
+ * Plain "healthy" searches every healthy kind (2026-11-30): clean kitchens, steak, seafood, sushi,
+ * plant-forward. Starting with "Clean kitchens" only made a steakhouse or sushi bar "Next best".
+ */
+export const DEFAULT_HEALTHY_FOCUS: HealthyFocusId[] = []
 
-/** Plain "healthy" (no kind, dish, brand or other food named) starts with Clean kitchens selected. */
+/** Kept for callers: plain "healthy" now stays "All healthy". */
 export function withDefaultHealthyFocus(parsed: ParsedQuery): ParsedQuery {
   if (!parsed.healthy || parsed.healthyFocus.length || parsed.brand || parsed.keyword || parsed.cuisines.length) return parsed
   return { ...parsed, healthyFocus: [...DEFAULT_HEALTHY_FOCUS] }

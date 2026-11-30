@@ -57,6 +57,13 @@ Every Google call goes through `server/googleBudget.ts`, which counts it in a sh
 
 Setup (once): Vercel → Hunt4Food → **Storage** → Create → **Upstash for Redis** (free) → connect to the project (adds `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`, or `KV_REST_API_URL` / `KV_REST_API_TOKEN`) → redeploy. Belt and braces: set a Google Cloud budget alert and a daily quota on the Places API too.
 
+### Account sync, the no-results list and the daily self-check (2026-11-30)
+
+- **Your lists on every device**: "Loved it", "Not for me" and the Shortlist sync to the Base Camp account through `api/prefs.ts`, stored in the same Upstash store under a hashed per-member key. Without Upstash they stay on the device.
+- **Searches that found nothing**: `api/insights.ts` keeps only the words of empty searches (no account, location or time), so the dish dictionary and spelling fixes can grow. Admins see the list in Settings.
+- **Daily self-check**: `.github/workflows/health-check.yml` calls `api/health.ts` once a day (Google search via the free IDs-only call, the usage counter, Yelp). A failed run emails the repository owner. Setup (once): make up a long random string and save it as `HEALTHCHECK_SECRET` in Vercel (Hunt4Food → Settings → Environment Variables) **and** in GitHub (repo → Settings → Secrets and variables → Actions). Until both are set the job skips quietly.
+- **Add to Home Screen**: `public/manifest.webmanifest` plus icons; Safari → Share → Add to Home Screen.
+
 ### Caching (what costs API calls)
 
 - `/api/discover` and `/api/proxy` answers are **shared through Vercel's CDN for 24 hours** (`s-maxage=86400`). Coordinates are rounded to ~2 km, so every member searching the same area and phrases gets the cached answer without a new Google or Yelp call. Partial answers (a provider failed) are shared for 5 minutes only.

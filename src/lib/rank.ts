@@ -293,8 +293,8 @@ function providerQualityBoost(place: Restaurant): { points: number; reasons: str
   points = Math.max(-5, Math.min(8, points))
 
   const reasons: string[] = []
-  if (points >= 3) reasons.push('Strong public ratings with meaningful review volume')
-  else if (points <= -3) reasons.push('Mixed public ratings from provider data')
+  // Ratings nudge the order; the card only says "Popular locally" (2026-11-30).
+  if (points >= 3) reasons.push('Popular locally')
 
   return { points, reasons }
 }
