@@ -291,6 +291,8 @@ async function healthyDiscover(city: string, lat: number, lon: number, radiusRaw
     placeTasks.push(yelp('grass-fed avocado oil', 'salad,newamerican,healthmarkets', 'clean_cooking'))
     placeTasks.push(yelp('sushi sashimi poke', 'japanese,sushi,poke,vietnamese,thai,korean', 'protein'))
     placeTasks.push(yelp('wild salmon grass-fed steak beef tallow', 'seafood,steak,mediterranean,poke', 'protein'))
+    // Clean juice bars (Pure Green, Clean Juice…) are part of the default healthy & clean list.
+    placeTasks.push(yelp('organic cold pressed juice', 'juicebars,acaibowls', 'smoothie'))
   }
   // Google is searched by /api/discover already; no second Google call here (saves quota).
   const snippetTasks = [

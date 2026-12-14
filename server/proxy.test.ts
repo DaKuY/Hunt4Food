@@ -40,7 +40,9 @@ describe('api/proxy (replaces the Apps Script ratings proxy)', () => {
       snippets: Array<{ source: string }>
     }
     expect(out.places.map((p) => p.name)).toEqual(['Kaze Sushi'])
-    expect(urls.filter((u) => u.includes('api.yelp.com')).length).toBe(3)
+    expect(urls.filter((u) => u.includes('api.yelp.com')).length).toBe(4)
+    // Clean juice bars (Pure Green) are part of the default healthy list (2026-12-14).
+    expect(urls.some((u) => u.includes('categories=juicebars'))).toBe(true)
     expect(urls.some((u) => decodeURIComponent(u).includes('sushi sashimi poke'))).toBe(true)
     expect(urls.some((u) => decodeURIComponent(u).includes('site:opentable.com'))).toBe(true)
     expect(urls.some((u) => decodeURIComponent(u).includes('site:tripadvisor.com'))).toBe(true)

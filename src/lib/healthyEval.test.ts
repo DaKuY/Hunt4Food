@@ -56,16 +56,22 @@ const NOT_HEALTHY = [
   'Bella Italia', 'Wingstop',
 ]
 const SMOOTHIE_SHOPS = ['Tropical Smoothie Cafe', 'Pure Green', 'Smoothie King', 'Juice Land']
-// 2026-11-29: "remove smoothies and fast food like CAVA… no cheap fast food".
-const FAST_SERVE = ['CAVA', 'Sweetgreen', 'Chipotle Mexican Grill', 'Panera Bread', 'Poke Paradise', ...SMOOTHIE_SHOPS]
+/** Organic / cold-pressed juice bars: in the default healthy & clean list (2026-12-14: Pure Green). */
+const CLEAN_JUICE_BARS = ['Pure Green', 'Juice Land']
+const SUGARY_SMOOTHIE = ['Tropical Smoothie Cafe', 'Smoothie King']
+// 2026-11-29: "remove smoothies and fast food like CAVA… no cheap fast food"; clean juice bars came
+// back on 2026-12-14, sugary smoothie chains and CAVA-style counters stay out.
+const FAST_SERVE = ['CAVA', 'Sweetgreen', 'Chipotle Mexican Grill', 'Panera Bread', 'Poke Paradise', ...SUGARY_SMOOTHIE]
 
 describe('healthy search on a realistic neighborhood', () => {
   it('leads with the brands and whole-food spots people mean by healthy', async () => {
     const { displayed } = await hunt(POOL, 'Realistic')
     const top = names(displayed)
     expect(top[0]).toBe('True Food Kitchen')
-    // Sit-down restaurants only: no smoothie shops, CAVA-style counters or fast food at all.
+    // Sit-down restaurants plus clean juice bars: no sugary smoothie chains, CAVA-style counters or fast food.
     for (const name of FAST_SERVE) expect(top).not.toContain(name)
+    expect(top).toEqual(expect.arrayContaining(CLEAN_JUICE_BARS))
+    for (const name of CLEAN_JUICE_BARS) expect(top.indexOf(name)).toBeGreaterThanOrEqual(3)
     expect(top).toEqual(expect.arrayContaining(['Local Chophouse', 'Salt Water Seafood', 'Sushi Zen', 'Green Leaf Vegan Cafe']))
     for (const name of NOT_HEALTHY) expect(top).not.toContain(name)
   })
@@ -139,19 +145,21 @@ describe('healthy search on a realistic neighborhood', () => {
     for (const name of NOT_HEALTHY) expect(top).not.toContain(name)
   })
 
-  it('plain healthy is real food: clean kitchens and salmon/steak/sushi, smoothie shops only to fill', async () => {
+  it('plain healthy is real food first, with at most two clean juice bars (4th and 8th)', async () => {
     const { displayed } = await hunt(POOL, 'Default')
     console.log('default:', displayed.map((r) => `${r.name} [${r.lane}]`).join(', '))
     const lanes = new Set(displayed.map((r) => r.lane))
-    expect(lanes).toEqual(new Set(['clean_cooking', 'protein']))
-    expect(displayed.filter((r) => r.lane === 'smoothie')).toEqual([])
+    expect(lanes).toEqual(new Set(['clean_cooking', 'protein', 'smoothie']))
+    const juice = displayed.flatMap((r, i) => (r.lane === 'smoothie' ? [i] : []))
+    expect(juice).toEqual([3, 7])
+    expect(names(displayed.filter((r) => r.lane === 'smoothie')).sort()).toEqual([...CLEAN_JUICE_BARS].sort())
     expect(names(displayed)[0]).toBe('True Food Kitchen')
     expect(names(displayed)).toEqual(expect.arrayContaining(['Thai Orchid', 'Sushi Zen', 'Local Chophouse']))
   })
 
-  it('never fills a short list with smoothie shops or fast food (2026-11-29)', async () => {
-    const tiny = POOL.filter((r) => ['Sushi Zen', 'Pure Green', 'Juice Land', 'Starbucks', 'CAVA'].includes(r.name)).map((r) => ({ ...r, id: `${r.id}-tiny` }))
+  it('never fills a short list with sugary smoothie chains or fast food (2026-11-29, 2026-12-14)', async () => {
+    const tiny = POOL.filter((r) => ['Sushi Zen', 'Pure Green', 'Smoothie King', 'Starbucks', 'CAVA'].includes(r.name)).map((r) => ({ ...r, id: `${r.id}-tiny` }))
     const shown = names((await hunt(tiny, 'Tiny')).displayed)
-    expect(shown).toEqual(['Sushi Zen'])
+    expect(shown).toEqual(['Sushi Zen', 'Pure Green'])
   })
 })

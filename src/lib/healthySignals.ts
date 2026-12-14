@@ -219,6 +219,19 @@ export function isSmoothieShop(place: Restaurant): boolean {
   if (chain) return chain.lane === 'smoothie'
   return SMOOTHIE_JUICE.test(categoryBlob(place))
 }
+/**
+ * Organic / cold-pressed juice bars (Pure Green, Clean Juice, Nekter, a local juicery). They are
+ * part of the default "Healthy & clean" list (2026-12-14: "why isn't the search in Coppell
+ * pulling up Pure Green"). Sugary smoothie chains (Smoothie King, Tropical Smoothie) are not.
+ */
+const CLEAN_JUICE = /\b(juice|juices|juice_bar|juice_shop|juicebars|juicery|cold[-_ ]?press(?:ed)?|organic)\b/
+export function isCleanJuiceBar(place: Restaurant): boolean {
+  if (!isSmoothieShop(place)) return false
+  const chain = matchKnownChain(place)
+  if (chain) return !chain.sugary
+  return CLEAN_JUICE.test(categoryBlob(place))
+}
+
 /** Treats and drinks that are never a healthy pick on their own. */
 const INDULGENT_ONLY = /\b(ice_cream|ice cream|frozen_yogurt|frozen yogurt|donut|donuts|doughnut|doughnuts|dessert|desserts|cake|cakes|cupcake|bakery|pastry|patisserie|candy|chocolate|bubble_tea|bubble tea|boba|coffee_shop|coffee|cookies?|creamery|gelato)\b/
 

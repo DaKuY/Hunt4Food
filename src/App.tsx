@@ -30,7 +30,7 @@ import { ensureCacheGeneration, pruneExpiredCache } from './lib/storage'
 import { attachSeedOilSignals, mineReviewEvidence, pickHealthyLanes, runHealthyHunt, type HealthyPrefs,
   expandHealthyHunt,
 } from './lib/healthySearch'
-import { isHealthyFocusId } from './lib/healthySignals'
+import { isCleanJuiceBar, isHealthyFocusId } from './lib/healthySignals'
 import type { PriceLevel } from './lib/priceRange'
 import { fetchRestaurants } from './lib/overpass'
 import {
@@ -710,7 +710,7 @@ function SearchFlow() {
       // widen the search a little and ask Google, Yelp and the review sources again.
       const thin =
         slots > 0 &&
-        (fresh.length < slots || (healthy && fresh.some((p) => p.nextBest || p.lane === 'smoothie')))
+        (fresh.length < slots || (healthy && fresh.some((p) => p.nextBest || (p.lane === 'smoothie' && !isCleanJuiceBar(p)))))
       if (thin && expandRoundRef.current < EXPAND_RADII_METERS.length) {
         expandRoundRef.current += 1
         const round = expandRoundRef.current

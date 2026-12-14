@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { extractHealthySignals, healthyInstantBoost, healthyQualityTier, isFastServe, matchKnownChain } from './healthySignals'
+import { extractHealthySignals, healthyInstantBoost, healthyQualityTier, isCleanJuiceBar, isFastServe, matchKnownChain } from './healthySignals'
 import { pickHealthyLanes } from './healthySearch'
 import { buildAreaQuery } from './overpass'
 import { discoverHealthyCandidates, HEALTHY_DISCOVERY_TERM_GROUPS } from './providerDiscovery'
@@ -131,6 +131,44 @@ describe('healthy ranking', () => {
     // "Fast" / "quick" brings counter service back; Smoothies brings smoothie shops back.
     expect(pickHealthyLanes(pool, 10, undefined, [], { quick: true }).map((p) => p.id)).toContain('cava')
     expect(pickHealthyLanes(pool, 10, undefined, ['smoothie']).map((p) => p.id)).toContain('sk')
+  })
+
+  it('keeps clean juice bars like Pure Green in the default healthy & clean list (2026-12-14, Coppell)', () => {
+    for (const name of ['Pure Green', 'Clean Juice', 'Nekter Juice Bar', 'Juice Press']) {
+      expect(isCleanJuiceBar(place({ name })), name).toBe(true)
+    }
+    expect(isCleanJuiceBar(place({ name: 'Local Juicery', cuisines: ['juice_bar'] }))).toBe(true)
+    for (const name of ['Smoothie King', 'Tropical Smoothie Cafe', 'True Food Kitchen', 'Salata']) {
+      expect(isCleanJuiceBar(place({ name })), name).toBe(false)
+    }
+    // Ten sit-down healthy restaurants, plus a juice bar, sugary smoothie chains and counters.
+    const restaurants = Array.from({ length: 10 }, (_, i) =>
+      ranked({ id: `r${i}`, name: `Kitchen ${i}`, cuisines: [i % 2 ? 'seafood' : 'steak_house'] }, 90 - i),
+    )
+    const pool = [
+      ...restaurants,
+      ranked({ id: 'tfk', name: 'True Food Kitchen' }, 95),
+      ranked({ id: 'pg', name: 'Pure Green - Coppell' }, 40),
+      ranked({ id: 'sk', name: 'Smoothie King' }, 99),
+      ranked({ id: 'ts', name: 'Tropical Smoothie Cafe' }, 98),
+      ranked({ id: 'salata', name: 'Salata - Coppell' }, 97),
+      ranked({ id: 'cava', name: 'CAVA' }, 96),
+    ]
+    const ids = pickHealthyLanes(pool, 10).map((p) => p.id)
+    expect(ids).toHaveLength(10)
+    // Food leads; Pure Green holds the 4th place instead of being pushed off the list.
+    expect(ids[0]).toBe('tfk')
+    expect(ids[3]).toBe('pg')
+    for (const id of ['sk', 'ts', 'salata', 'cava']) expect(ids).not.toContain(id)
+    // Two clean juice bars: 4th and 8th, one per brand.
+    const two = pickHealthyLanes([...pool, ranked({ id: 'cj', name: 'Clean Juice' }, 30), ranked({ id: 'pg2', name: 'Pure Green' }, 20)], 10).map((p) => p.id)
+    expect([two[3], two[7]]).toEqual(['pg', 'cj'])
+    expect(two).not.toContain('pg2')
+    // A chosen kind of healthy, or "no smoothies", leaves juice bars out.
+    expect(pickHealthyLanes(pool, 10, undefined, ['seafood']).map((p) => p.id)).not.toContain('pg')
+    expect(pickHealthyLanes(pool, 10, undefined, [], { avoid: ['smoothie'] }).map((p) => p.id)).not.toContain('pg')
+    // A short list still shows the juice bar.
+    expect(pickHealthyLanes([restaurants[0]!, pool[11]!], 10).map((p) => p.id)).toEqual(['r0', 'pg'])
   })
 
   it('never counts a pizzeria or burger joint as healthy on a vegetarian tag alone', () => {
