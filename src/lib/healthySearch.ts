@@ -31,6 +31,7 @@ import {
   mergeSignals,
   isJapaneseOrAsian,
   isSmoothieShop,
+  isCleanJuiceBar,
   uniqueBrands,
 } from './healthySignals'
 import type {
@@ -128,7 +129,7 @@ export function healthySearchCacheKey(
     skipped: taste.skipped.map((place) => place.id || place.name.toLowerCase()).sort(),
     cuisineWeights: Object.entries(taste.cuisineWeights).sort(([a], [b]) => a.localeCompare(b)),
   })
-  return `healthySearch:v5:${utcDayKey()}:${b}:${stableHash(criteria)}`
+  return `healthySearch:v6:${utcDayKey()}:${b}:${stableHash(criteria)}`
 }
 
 function normalizeName(s: string): string {
@@ -296,6 +297,12 @@ function scoreHealthyPlace(
  */
 const NEXT_BEST_BELOW = 5
 const NEXT_BEST_FILL_TO = 6
+/**
+ * "Healthy & clean" (no focus picked) keeps up to two clean juice bars, one per brand, at the 4th
+ * and 8th places, so a full list of restaurants never pushes Pure Green out (2026-12-14).
+ */
+const CLEAN_JUICE_SLOTS = 2
+const CLEAN_JUICE_POSITIONS = [3, 7]
 
 export function pickHealthyLanes(
   ranked: RankedRestaurant[],
@@ -333,7 +340,16 @@ export function pickHealthyLanes(
       return b.score - a.score
     })
 
-  const laneCap = Math.max(1, Math.ceil(limit / 2))
+  // Clean juice bars get places of their own in the default mix; real food fills the rest.
+  // Not for "fast lunch": a juice is a drink, not lunch (counter-service food leads there).
+  const reserved = focus.length || prefs.quick
+    ? []
+    : ordered.filter((place) => isCleanJuiceBar(place)).slice(0, Math.min(CLEAN_JUICE_SLOTS, Math.floor(limit / 4)))
+  const reservedIds = new Set(reserved.map((place) => place.id))
+  const total = limit
+  limit -= reserved.length
+
+  const laneCap = Math.max(1, Math.ceil(total / 2))
   // Plain "healthy" is food: True Food Kitchen–style, salmon, grass-fed, steak, Japanese.
   // Smoothie shops never take a slot from real food: they wait until every food option
   // (and the next-best kitchens) is used, unless Smoothies was picked.
@@ -346,6 +362,7 @@ export function pickHealthyLanes(
   const laneCounts = new Map<string, number>()
   for (const place of ordered) {
     if (picked.length >= limit) break
+    if (reservedIds.has(place.id)) continue
     const chain = matchKnownChain(place)?.name
     const lane = place.lane ?? 'clean_cooking'
     if (chain && chainsUsed.has(chain)) {
@@ -371,11 +388,11 @@ export function pickHealthyLanes(
   }
   // Next-best kitchens only when the healthy list is really short (under five), and only up
   // to six places: a full list stays all healthy restaurants (2026-11-29).
-  if (picked.length < limit && picked.length < NEXT_BEST_BELOW) {
+  if (picked.length < limit && picked.length + reserved.length < NEXT_BEST_BELOW) {
     const nextBest = nextBestPicks(
       ranked,
-      Math.min(limit, NEXT_BEST_FILL_TO) - picked.length,
-      new Set([...exclude, ...picked.map((p) => p.id), ...extraSmoothies.map((p) => p.id)]),
+      Math.min(limit, NEXT_BEST_FILL_TO - reserved.length) - picked.length,
+      new Set([...exclude, ...picked.map((p) => p.id), ...extraSmoothies.map((p) => p.id), ...reservedIds]),
       focus,
       prefs,
     )
@@ -399,6 +416,7 @@ export function pickHealthyLanes(
     if (picked.length >= limit) break
     picked.push(place)
   }
+  reserved.forEach((place, i) => picked.splice(Math.min(CLEAN_JUICE_POSITIONS[i] ?? picked.length, picked.length), 0, place))
   return picked
 }
 
@@ -427,7 +445,12 @@ function nextBestReason(place: RankedRestaurant, healthyOutsideFocus: boolean): 
  * friendly restaurants, best rated first. Each is marked nextBest.
  */
 function allowsFastServe(place: RankedRestaurant, focus: HealthyFocusId[], prefs: HealthyPrefs): boolean {
-  return Boolean(prefs.quick) || (focus.includes('smoothie') && isSmoothieShop(place))
+  return (
+    Boolean(prefs.quick) ||
+    (focus.includes('smoothie') && isSmoothieShop(place)) ||
+    // "Healthy & clean": clean juice bars like Pure Green are in; CAVA-style counters stay out.
+    (!focus.length && isCleanJuiceBar(place))
+  )
 }
 
 function nextBestPicks(
@@ -492,6 +515,8 @@ async function fetchHealthyDiscover(
   return proxyGet<HealthyDiscoverResponse>(
     {
       source: 'healthyDiscover',
+      // v2 (2026-12-14) adds the clean juice bar search; a new URL skips day-old shared answers.
+      v: '2',
       city: city.label,
       lat: shareableCoordinate(city.center.lat),
       lon: shareableCoordinate(city.center.lon),
